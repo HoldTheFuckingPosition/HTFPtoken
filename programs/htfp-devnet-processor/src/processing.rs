@@ -6,6 +6,7 @@ fn sub(a:u64,b:u64)->Res<u64>{a.checked_sub(b).ok_or(fail(7010))}
 fn put(d:&mut[u8],off:usize,n:u64){d[off..off+8].copy_from_slice(&n.to_le_bytes());}
 #[cfg(not(feature = "production-volume-policy"))]
 fn i64_at(d:&[u8],off:usize)->Res<i64>{Ok(i64::from_le_bytes(part(d,off,8)?.try_into().map_err(|_|fail(7019))?))}
+#[cfg(not(feature = "production-volume-policy"))]
 fn u128_at(d:&[u8],off:usize)->Res<u128>{Ok(u128::from_le_bytes(part(d,off,16)?.try_into().map_err(|_|fail(7025))?))}
 pub fn verify_binding()->ProgramResult{verify_binding_data(&p::PROCESSING_PREIMAGE)}
 fn verify_binding_data(b:&[u8])->ProgramResult{
@@ -71,7 +72,8 @@ fn verify_binding_data(b:&[u8])->ProgramResult{
      check!(u64_at(b, 1080)? == 1 && u64_at(b, 1088)? == PRODUCTION_RESERVE_DIVISOR, 7018);
      check!(b[1096..1128].iter().all(|&byte| byte == 0), 7018);
      check!(u64_at(b, 1128)? == SUPPLY / 100 * 35 && u64_at(b, 1136)? > 0, 7018);
-     check!(p::TRADE_PPM == 2500 && p::CREATOR_PPM == 2500
+     let creator_rate = if cfg!(feature = "local-test-market") { 500 } else { 2500 };
+     check!(p::TRADE_PPM == 2500 && p::CREATOR_PPM == creator_rate
          && p::PROTOCOL_PPM == 120_000 && p::FUND_PPM == 40_000, 7018);
      for (offset, rate) in [(1144, p::TRADE_PPM), (1152, p::CREATOR_PPM),
          (1160, p::PROTOCOL_PPM), (1168, p::FUND_PPM)]
@@ -232,13 +234,34 @@ fn quote(f:u64,x:u64,y:u64,epoch:u64)->Res<(u64,u64,u64,u64,u64)>{
  Ok((tax,output,protocol,fund,creator))
 }
 fn effective(d:&[u8],amount:u64,side:usize)->Res<u64>{let fees=u128::from(u64_at(d,341+8*side)?)+u128::from(u64_at(d,357+8*side)?)+u128::from(u64_at(d,397+8*side)?);check!(fees<u128::from(amount),7025);Ok((u128::from(amount)-fees)as u64)}
-fn pool_validate(pool:&AccountInfo,cfg:&AccountInfo,obs:&AccountInfo)->Res<Vec<u8>>{
+// Authenticate the release snapshot without tying existing pools to the
+// current creation policy. The unmodified digest must also survive the CPI.
+fn config_digest(data: &[u8]) -> Res<[u8; 32]> {
+    check!(data.len() == 236, 7025);
+    let digest = hash(data).to_bytes();
+    #[cfg(feature = "production-volume-policy")]
+    {
+        check!(data[9] <= 1, 7025);
+        let release = hashv(&[
+            &data[..9], &[0], &data[10..36], &150_000_000u64.to_le_bytes(), &data[44..],
+        ]);
+        check!(release.to_bytes() == p::CONFIG_HASH, 7025);
+    }
+    #[cfg(not(feature = "production-volume-policy"))]
+    check!(digest == p::CONFIG_HASH, 7025);
+    Ok(digest)
+}
+
+fn pool_validate(pool:&AccountInfo,cfg:&AccountInfo,obs:&AccountInfo)->Res<(Vec<u8>, [u8; 32])>{
  check!(pool.owner==&p::AMM&&!pool.executable&&pool.data_len()==637&&cfg.owner==&p::AMM&&!cfg.executable&&cfg.data_len()==236&&obs.owner==&p::AMM&&!obs.executable&&obs.data_len()==4075,7025);
- check!(hash(&cfg.try_borrow_data()?).to_bytes()==p::CONFIG_HASH,7025);let d=pool.try_borrow_data()?;
+ let config = config_digest(&cfg.try_borrow_data()?)?;
+ let d=pool.try_borrow_data()?;
  check!(d[..8]==p::POOL_DISCRIMINATOR,7025);for(off,k)in [(8,p::AMM_CONFIG),(40,GENESIS_OWNER),(72,p::VAULT_WSOL),(104,p::VAULT_HTFP),(136,p::LP_MINT),(168,p::WSOL_MINT),(200,MINT),(232,LEGACY),(264,TOKEN2022),(296,p::OBSERVATION)]{check!(key(&d,off)?==k,7025);}
  let(auth,bump)=Pubkey::find_program_address(&[b"vault_and_lp_mint_auth_seed"],&p::AMM);check!(auth==p::AMM_AUTHORITY&&d[328]==bump&&d[330..333]==[9,9,7]&&d[389]==0&&d[390]==1,7025);
- let od=obs.try_borrow_data()?;check!(od[..8]==p::OBS_DISCRIMINATOR&&od[8]<=1&&u16_at(&od,9)?<100&&key(&od,11)?==p::POOL,7025);Ok(d.to_vec())
+ let od=obs.try_borrow_data()?;check!(od[..8]==p::OBS_DISCRIMINATOR&&od[8]<=1&&u16_at(&od,9)?<100&&key(&od,11)?==p::POOL,7025);Ok((d.to_vec(), config))
 }
+// Historical V1 only. V2 uses the structural observation checks above.
+#[cfg(not(feature = "production-volume-policy"))]
 fn observation_expected(mut d:Vec<u8>,now:u64,wsol:u64,htfp:u64)->Res<Vec<u8>>{
  let idx=u16_at(&d,9)? as usize;let off=43+idx*40;
  if d[8]==0{d[8]=1;put(&mut d,off,now);d[off+8..off+40].fill(0);put(&mut d,4043,now);return Ok(d);}
@@ -257,7 +280,10 @@ pub fn process(a:&[AccountInfo],data:&[u8])->ProgramResult{
  check!(system_zero(payer)&&system_zero(res)&&system_zero(tax)&&system_zero(settle),7001);canonical(b"htfp-settle-auth",&p::SETTLE_AUTHORITY)?;
  let wd=wsol.try_borrow_data()?;check!(wsol.owner==&LEGACY&&!wsol.executable&&wd.len()==82&&wd[44..46]==[9,1]&&u64_at(&wd,36)?==0&&option_key(&wd,0)?.is_none()&&option_key(&wd,46)?.is_none(),7023);let wsol_hash=hash(&wd).to_bytes();drop(wd);
  let ms=mint(m)?;let cs=custody(cust)?;check!(r<=cs.amount&&cs.amount<=ms.supply,7011);
- let mut expected_pool=pool_validate(pool,ac,obs)?;let hin=token(hvault,false)?;check!(hin.owner==p::AMM_AUTHORITY&&hin.state==1&&!hin.guard&&hin.delegate.is_none()&&hin.close.is_none()&&hin.allowance==0,7025);
+ let (mut expected_pool, config_before) = pool_validate(pool, ac, obs)?;
+ let fixed_balances = || [pool.lamports(), obs.lamports(), cust.lamports(), hvault.lamports()];
+ let before_swap = fixed_balances();
+ let hin=token(hvault,false)?;check!(hin.owner==p::AMM_AUTHORITY&&hin.state==1&&!hin.guard&&hin.delegate.is_none()&&hin.close.is_none()&&hin.allowance==0,7025);
  let hraw=hvault.try_borrow_data()?.to_vec();let wraw=wvault.try_borrow_data()?.to_vec();
     // CPMM prices from the SPL amount. A direct native credit has not entered that amount.
     let vault_wsol_before = native_wsol(wvault, &p::AMM_AUTHORITY)?;
@@ -268,11 +294,19 @@ pub fn process(a:&[AccountInfo],data:&[u8])->ProgramResult{
  #[cfg(not(feature = "production-volume-policy"))]
  let (time, available, remaining_credit) = volume_admission(f, x, v.credit, v.last, clock.unix_timestamp)?;
  #[cfg(feature = "production-volume-policy")]
- production_sale_admission(f, x)?;
+ {
+     production_sale_admission(f, x)?;
+     check!(expected_pool[329] & 4 == 0
+         && clock.unix_timestamp >= 0
+         && clock.unix_timestamp as u64 >= u64_at(&expected_pool, 373)?, 7025);
+ }
  let next=v.seq.checked_add(1).ok_or(fail(7026))?;let sequence=v.seq.to_le_bytes();let(tkey,tb)=Pubkey::find_program_address(&[b"htfp-tmp-wsol",MINT.as_ref(),&sequence],&PROGRAM);identity(temp,&tkey)?;check!(system_zero(temp),7023);
  let(current,last,nonce)=tail(iv,false)?;if prior==0{idle(&v)?;check!(nonce==next,7021);v.active=1;v.origin=current;v.cleanup=last;v.nonce=nonce;}else{active(&v,current,last,nonce)?;}
  let p0=temp.lamports();let l=Rent::get()?.minimum_balance(165);let d=l.saturating_sub(p0);let w0=p0.saturating_sub(l);let res0=res.lamports();let payer0=payer.lamports();check!(payer0>=d,7023);
  let(native_tax,expected_output,protocol,fund,creator)=quote(f,x,y,clock.epoch)?;let close_total=checked_add(checked_add(p0,d)?,expected_output)?;checked_add(res0,close_total)?;
+ #[cfg(feature = "production-volume-policy")]
+ check!(expected_output > 0, 7008);
+ #[cfg(not(feature = "production-volume-policy"))]
  let expected_obs=observation_expected(obs.try_borrow_data()?.to_vec(),clock.unix_timestamp as u64,y,x)?;
  write_volume(vol,&v)?;inventory_write(inv,r,3)?;
  let taxb=[bumps()?[2]];let tax_seeds:&[&[u8]]=&[b"htfp-tax-authority",MINT.as_ref(),&taxb];let mut burn=vec![15];burn.extend_from_slice(&b.to_le_bytes());burn.push(7);
@@ -289,15 +323,26 @@ pub fn process(a:&[AccountInfo],data:&[u8])->ProgramResult{
  let mut cend=cs.clone();cend.amount=sub(cs.amount,q)?;check!(mint(m)?==burned&&custody(cust)?==cend&&*m.try_borrow_data()?==mint_burn_bytes.as_slice(),7013);
  let mut expected_hin=hin.clone();expected_hin.amount=checked_add(hin.amount,sub(f,native_tax)?)?;expected_hin.withheld=checked_add(hin.withheld,native_tax)?;check!(token(hvault,false)?==expected_hin,7013);
  let mut h_expected=hraw;put(&mut h_expected,64,checked_add(hin.amount,sub(f,native_tax)?)?);let fee_offset=extensions(&h_expected,2,false,false)?.fee_start;put(&mut h_expected,fee_offset,checked_add(hin.withheld,native_tax)?);check!(&**hvault.try_borrow_data()?==h_expected.as_slice(),7013);
- pool_validate(pool,ac,obs)?;
+ let (pool_after, config_after) = pool_validate(pool, ac, obs)?;
+ check!(config_after == config_before && fixed_balances() == before_swap, 7013);
     let vault_wsol_after = native_wsol(wvault, &p::AMM_AUTHORITY)?;
     let mut w_expected = wraw;
     put(&mut w_expected, 64, sub(vault_wsol_before.amount, output)?);
     // Exact token bytes and unchanged surplus also prove the exact native debit.
     check!(&**wvault.try_borrow_data()? == w_expected.as_slice()
         && vault_wsol_after.surplus_lamports == vault_wsol_before.surplus_lamports, 7013);
- for(off,delta)in [(349,protocol),(365,fund),(405,creator)]{let n=checked_add(u64_at(&expected_pool,off)?,delta)?;put(&mut expected_pool,off,n);}put(&mut expected_pool,381,clock.epoch);
- check!(&**pool.try_borrow_data()?==expected_pool.as_slice()&&&**obs.try_borrow_data()?==expected_obs.as_slice()&&hash(&ac.try_borrow_data()?).to_bytes()==p::CONFIG_HASH,7013);
+ for(off,delta)in [(349,protocol),(365,fund),(405,creator)]{let n=checked_add(u64_at(&expected_pool,off)?,delta)?;put(&mut expected_pool,off,n);}
+ #[cfg(feature = "production-volume-policy")]
+ {
+     // recent_epoch is an AMM update marker, never an input to settlement.
+     check!(pool_after[..381] == expected_pool[..381]
+         && pool_after[389..] == expected_pool[389..], 7013);
+ }
+ #[cfg(not(feature = "production-volume-policy"))]
+ {
+     put(&mut expected_pool,381,clock.epoch);
+     check!(pool_after == expected_pool && &**obs.try_borrow_data()? == expected_obs.as_slice(),7013);
+ }
  let sb=[canonical(b"htfp-settle-auth",&p::SETTLE_AUTHORITY)?];msg!("HTFP Process close");invoke_signed(&Instruction{program_id:LEGACY,data:vec![9],accounts:vec![AccountMeta::new(tkey,false),AccountMeta::new(RESERVE,false),AccountMeta::new_readonly(p::SETTLE_AUTHORITY,true)]},&[temp.clone(),res.clone(),settle.clone(),legacy.clone()],&[&[b"htfp-settle-auth",MINT.as_ref(),&sb]])?;
  msg!("HTFP actual postclose owner={} data_len={} lamports={}",temp.owner,temp.data_len(),temp.lamports());check!(system_zero(temp)&&temp.lamports()==0,7024);check!(res.lamports()==checked_add(res0,close_total)?,7013);
  let rb=[bumps()?[4]];let reserve_seeds:&[&[u8]]=&[b"sol-vault",&rb];

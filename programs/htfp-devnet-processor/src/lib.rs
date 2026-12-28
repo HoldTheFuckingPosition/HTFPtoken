@@ -7,6 +7,11 @@ use solana_program::{
     program::{invoke, invoke_signed}, program_error::ProgramError, pubkey::Pubkey,
     rent::Rent, system_instruction, system_program, sysvar::{self, Sysvar},
 };
+// Only isolated V2 uses E1216. V1 and the local D48 fixture use E1208.
+#[cfg_attr(
+    any(not(feature = "production-volume-policy"), feature = "local-test-market"),
+    path = "../profiles/legacy-devnet-genesis.rs"
+)]
 mod devnet_profile;
 use devnet_profile::*;
 const SUPPLY: u64 = 10_000_000_000_000_000_000;
@@ -27,9 +32,34 @@ mod processing_profile;
 
 #[cfg(all(feature = "production-volume-policy", not(feature = "devnet-tax-processor")))]
 mod processing_profile {
-    // The genesis side still uses the retained local fixture. A real production
-    // release requires its own reviewed mint/genesis and processing bindings.
-    include!(env!("HTFP_PRODUCTION_POLICY_PROFILE"));
+    // Keep the explicit release input but only compile reviewed, bundled code.
+    // A cross-profile input or edited external fixture must fail the build.
+    macro_rules! market {
+        ($path:literal, $epoch:literal, $creator:literal) => {
+            include!($path);
+            const _: () = {
+                let supplied = include_bytes!(env!("HTFP_PRODUCTION_POLICY_PROFILE"));
+                let bundled = include_bytes!($path);
+                assert!(supplied.len() == bundled.len(), "HTFP market profile mismatch");
+                let mut i = 0;
+                while i < bundled.len() {
+                    assert!(supplied[i] == bundled[i], "HTFP market profile mismatch");
+                    i += 1;
+                }
+                assert!(TRADE_PPM == 2500 && CREATOR_PPM == $creator);
+                assert!(ACTIVE_EPOCH == $epoch && super::ACTIVATION_EPOCH == $epoch);
+                i = 0;
+                while i < 32 {
+                    assert!(PROCESSING_PREIMAGE[18 + i] == super::COMMITMENT[i]);
+                    i += 1;
+                }
+            };
+        };
+    }
+    #[cfg(feature = "local-test-market")]
+    market!("../../../tests/production_volume/fixtures/test-market-profile.rs", 1210, 500);
+    #[cfg(not(feature = "local-test-market"))]
+    market!("../profiles/isolated-devnet-v2-2500-2500.rs", 1218, 2500);
 }
 
 #[cfg(any(feature = "devnet-tax-processor", feature = "production-volume-policy"))]
