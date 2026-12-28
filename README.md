@@ -2,20 +2,25 @@
 
 **HTFP is designed as a SOL-backed token with on-chain redemption through its vault.** Once the protocol is initialized and funded, holders can burn HTFP to redeem a proportional share of the vault's spendable SOL under the redemption rules below. This redemption value depends on the actual SOL available and total token supply before the burn, rather than a fixed SOL price.
 
-This repository's main branch contains the current pre-launch review code. Mainnet release qualification remains open.
+The original isolated Devnet V2 baseline is [PR #2 at `85520a5`](https://github.com/HoldTheFuckingPosition/HTFPtoken/tree/85520a5c38b62c0ede6ae25febbcbc52ba380522). [PR #1 at `ac9980a`](https://github.com/HoldTheFuckingPosition/HTFPtoken/tree/ac9980a10003dd76d00a61285f035676893dd455) supplies the separate local production-intent baseline. The older `main` at `2010dbd` covers the pilots. [Dated deployment and source corrections](docs/HTFP-SOURCE-HISTORY.md) distinguish the public trees, original artifacts and retained receipts. Mainnet release qualification remains open.
 
 ## Review the current release work
 
 | Scope | Source, checks and evidence |
 | --- | --- |
-| Devnet processor | [Rust source, build and host tests](programs/htfp-devnet-processor/README.md) · [ABI and fixed profile](config/devnet-processor/) · [Finalized upgrade, fee cycle and claims coverage](evidence/devnet_processor_upgrade/README.md) |
+| Devnet V2 upgrade | [Finalized upgrade and six functional receipts](docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution) · [Pre-upgrade readback](docs/HTFP-V2-READBACK.md) · [Raydium compatibility](docs/HTFP-V2-RAYDIUM.md) |
+| Isolated Devnet V2 | [Instruction reference, tags 0–7](docs/HTFP-V2-INTERFACE.md) · [Initial installation](docs/HTFP-V2-DEVNET-INSTALLATION.md) · [E1216 launch receipts](docs/HTFP-V2-DEVNET-E1216-RECEIPTS.md) |
+| Historical Devnet V1 | [Pilot build guide at its review revision](https://github.com/HoldTheFuckingPosition/HTFPtoken/blob/2010dbd9e04651edcfbd36d4651452e4535f258b/programs/htfp-devnet-processor/README.md) · [Historical ABI proposal and profile](config/devnet-processor/) · [Finalized upgrade, fee cycle and claims coverage](evidence/devnet_processor_upgrade/README.md) |
 | Testnet token and vault | [Pilot source, activation and artifact](programs/htfp-testnet/README.md) |
 | Production target | [Manifest and launch checklist](docs/PRODUCTION-LAUNCH-MANIFEST.md) · [Offline dossier checker](tools/htfp_launch_manifest/README.md) · [Opening bound and assumptions](tools/htfp_launch_manifest/OPENING.md) |
+| PR #1 local V2 baseline | [Technical reserve rule and reproducible historical build](https://github.com/HoldTheFuckingPosition/HTFPtoken/blob/ac9980a10003dd76d00a61285f035676893dd455/docs/TECHNICAL-RESERVE.md) |
 | Raydium production fee tier | [Mainnet observations, local accounting cases and offline check](evidence/cpmm_fee_profile/README.md) |
 
 **Testnet token/vault pilot.** The pilot supports initialization, tax recovery and holder redemption. The 8% fee activated at epoch 1086 and was observed active at epoch 1091. The recorded pilot transactions exercised the 0% launch phase. `Process` is unavailable in this deployment.
 
-**Devnet processor pilot.** The corrected processor upgrade and a subsequent `Recover → Process → Finalize` cycle finalized on 19 November 2026 under the experimental 2,500 ppm trade and 2,500 ppm BothToken creator profile. The separate creator claim also finalized. A capped Fee Key claim was simulated unsigned on Devnet. A finalized Fee Key claim remains open. The production target is 2,500 ppm trade and 500 ppm BothToken creator fees. [Devnet release and validation](evidence/devnet_processor_upgrade/README.md)
+**Isolated Devnet V2.** The 24 November 2026 receipts confirm an initialized mint, reserve, Volume V2 and funded official pool. This instance uses D48 with the Devnet-only 2,500/2,500 ppm fee tier. The installation and admission notes predate the funding receipts. The [in-place upgrade and full functional cycle](docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution) finalized on 28 December 2026.
+
+**Historical Devnet V1 processor pilot.** The corrected processor upgrade and a subsequent `Recover → Process → Finalize` cycle finalized on 19 November 2026 under the experimental 2,500 ppm trade and 2,500 ppm BothToken creator profile. The separate creator claim also finalized. A capped Fee Key claim was simulated unsigned on Devnet. A finalized Fee Key claim remains open. The production target is 2,500 ppm trade and 500 ppm BothToken creator fees. [Devnet release and validation](evidence/devnet_processor_upgrade/README.md)
 
 Testnet: [HTFP program](https://explorer.solana.com/address/CseQKCWvi4EA2o3oa11Age4p4xKWSLuzjWCzitASrPJu?cluster=testnet) · [HTFP mint](https://explorer.solana.com/address/rRPZUSGGDPsHKKt1zP4ZLfviW9sVZ2FYKcDgdc4j55o?cluster=testnet). The [deployed pilot source](programs/htfp-testnet/) is distinct from the full processing candidate. Program upgrades and metadata remain controlled by the approved Testnet wallet during trials.
 
@@ -106,6 +111,6 @@ The intended liquidity arrangement places **100% of initially received LP tokens
 
 ## Source
 
-The [program directory](programs/README.md) identifies the current processor, Testnet pilot and historical local candidate.
+The [processor source](programs/htfp-devnet-processor/src/), [Testnet pilot](programs/htfp-testnet/) and [historical local candidate](programs/htfp-both/) have separate build profiles. Consult the [release history](docs/HTFP-SOURCE-HISTORY.md) before using historical build guides.
 
-No project-wide license has been selected. Dependencies retain their own terms; see [third-party notices](THIRD_PARTY_NOTICES.md).
+Original HTFP Project code is available under the [zlib license](LICENSE). Dependencies and other third-party materials retain their own terms. See [third-party notices](THIRD_PARTY_NOTICES.md).
