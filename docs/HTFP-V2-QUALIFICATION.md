@@ -1,7 +1,82 @@
-# HTFP V2 qualification and unsigned Devnet proposal · 28 December 2026
+# HTFP V2 qualification and Devnet receipts
 
-**Local qualification passed. Public installation and public functional validation remain unexecuted.**
-No signatures were generated, no key material was read and no public state was written.
+## Finalized Devnet execution
+
+**CONFIRMED · 28 December 2026 UTC.** The existing E1216 program was upgraded in place.
+The [reviewed source](https://github.com/HoldTheFuckingPosition/HTFPtoken/tree/b1c67fbf164283346219183e83e49580ae66c974)
+reproduced the exact 224272-byte sBPF v3 executable using the
+[public build instructions](../programs/htfp-devnet-processor/README.md).
+The finalized ProgramData SHA-256 after its 45-byte header is
+`db1c1038f538340d399d2c713fdc122ceb341dc52aa88a72a69502199ccd7657`. The upgrade retained the authority, mint, pool, reserve,
+LP position, original Volume commitment and idle sequence zero.
+
+All 257 installation transactions finalized from slot 537851862 through
+537855983. The [Buffer history](https://explorer.solana.com/address/9rXnU9eKhB8KvevABd8t9paa8z5Tbqbtuuye76qa7jNV?cluster=devnet)
+covers creation, 254 writes of 880 bytes, the last 752 bytes and Upgrade.
+The full Buffer matched the public build. The exact upgrade simulation and
+finalized balances agreed. Six subsequent transactions each passed live simulation
+and finalized in order. The table links the installation endpoints and all six tests.
+
+| Transaction | Finalized slot | Fee in lamports |
+| --- | ---: | ---: |
+| [Create and initialize Buffer](https://explorer.solana.com/tx/dpnBqNQzpGTNv3XUR8Wb2PaYAhJJRyR76A5JaPB8p4eZ2iv353PBxrXUegR9847e4uVuvx4zPnofzTvQWP9KFZ3?cluster=devnet) | 537851862 | 5000 |
+| [First write](https://explorer.solana.com/tx/K8442JAVPrUD2NonM9LC8M5Tr9ZQPrK8q5ayG2Aq7EwBb7P6tRcPBFhJQmU5DLDiVrExrreNdfisVeYAu8NJdK8?cluster=devnet) | 537851875 | 10000 |
+| [Last write](https://explorer.solana.com/tx/2ARfhXHoff4bTUdy4jBTknY265vkAns6t6tRS4QZZ5xNnwFYoVwJSisc21F4RcHc5QujJ1tXBCQd9XDk6bTCVWtJ?cluster=devnet) | 537855845 | 10000 |
+| [Upgrade](https://explorer.solana.com/tx/5zLCVncpPQUK4zeqa92xZh1TD6iU9bWNTJU3hP3Ckg8MoHVV8s4MhTe6htVJuSN82GPGkomgHEBtcTucMRR4XPh3?cluster=devnet) | 537855983 | 10000 |
+| [Taxed transfer](https://explorer.solana.com/tx/3piWwBYCUUt5HzgCrSaYzd93V34mxyP6ydeZKzZ3i8711SWecNwaKxA5vPDUueZNGRT8xu9q7VrmhVHZoPk4qbrH?cluster=devnet) | 537855999 | 5000 |
+| [Wrap and buy](https://explorer.solana.com/tx/4Fqoty5hR1y3dimXfHf8tnGPNRJDVqmNuqCq88YQsgmNRZWARDLf83JhsVewAGPae2ZJgx2BQ17rh1us9zsjo2aW?cluster=devnet) | 537856015 | 5000 |
+| [Sell](https://explorer.solana.com/tx/5mhnXvuUze7XJTF1JtDajAb2GzXYYvW6usruxicxzkFQBXKYQNKMieUTCrK5goqDVnfTjVTGjxjERNQ8CTo71ZGA?cluster=devnet) | 537856148 | 5000 |
+| [Recover](https://explorer.solana.com/tx/5vJyAzcdt5KpkshSDYo5Rcay5a4Z3fhtV1yQYaMSQ94n2ZpspDbrZx4hcJQZbBFFEiBLapQ5QGq3Q7jqcCsuJEu4?cluster=devnet) | 537856165 | 5000 |
+| [Process and Finalize](https://explorer.solana.com/tx/4aUL7cw3Qgp9dRVxAWdvfiEVJNLi7NwmjKWMGz5j51puwsfGwPtnuAQpKgtZxqtLQBiY63GM6hyoJHeQSU1RsQdE?cluster=devnet) | 537856180 | 5000 |
+| [Redeem](https://explorer.solana.com/tx/3v9nbitDSjd1Q6WkHWdq9xotFocn9BiNY8CcmBGnA2xDzyopX1P1wvjs8vPZZoAoxQYS2x7MSt3dNT83nAjnZN6Y?cluster=devnet) | 537856196 | 5000 |
+
+At finalized read 537856219, the following checks held. Token
+figures use raw units with seven decimals. SOL and wSOL use lamports.
+
+| [Devnet wallet](HTFP-V2-READBACK.md#public-role-reconciliation) | Before | Gross debits | Included fees | After |
+| --- | ---: | ---: | ---: | ---: |
+| 4WK · funding and spill | 75618922342 | 580490275 | 2565000 | 76247842627 |
+| 13XK · authority | 650240 | 0 | 0 | 650240 |
+| 8CSr · initializer | 5445560 | 110000 | 10000 | 5335560 |
+| P1 · participant one | 2158680 | 774475 | 20000 | 2138680 |
+| P2 · redemption payee | 650240 | 0 | 0 | 660240 |
+
+* Gross wallet debits were 581374750 including 2595000 in network fees.
+  The 224317-byte ProgramData retained 577945875. The Buffer closed and
+  4WK received 1209410560 including 577925275 of Buffer funding and
+  631485285 from prior ProgramData funding.
+* Transfer withholding was 8000000000000. The buy delivered 800775807018004
+  net and the sale returned 10466 wSOL. SyncNative exposed an existing 733965
+  surplus, leaving 744431 wSOL in the original account.
+* Recover booked 85632678871131. Process burned 32112254576673 and sold
+  53520424294455 gross. The pool received 49238790350898 spendable and
+  4281633943557 withheld. The reserve gained 5601 after refunding the
+  754475 advance. Custody and inventory retained 3. Volume finished idle at
+  sequence 1. Both temporary accounts were absent.
+* Redeem burned 1000000000000000 and paid P2 10000. Supply fell from
+  10000000000000000000 to 9998967887745423327. The reserve moved from 100650240 to
+  100645841 with technical basis 650240 and economic balance
+  99995601. The 8% schedule and LP ownership were unchanged.
+* The pool finished with 3499270830304461763 spendable HTFP
+  and 400083933 wSOL. Protocol, fund and creator liabilities were
+  42371637105, 14123879035 and 353096975877 HTFP units and 30, 10 and 250
+  wSOL respectively.
+
+**OPEN.** Mainnet qualification remains separate. There was no LP move, claim
+or authority change. V1 and Testnet were untouched. The local 2500/500 fixture covered 16
+redemption and 18 top-up cases. Four copied-bank variants used the captured
+CPMM and four used a cadence double. The public exercise used the official
+2500/2500 Devnet pool. Recover and Redeem remain independent of live swaps.
+Process requires a compatible swap and valid settlement.
+
+## Original local qualification and proposal
+
+The following sections record the earlier unsigned work and its assumptions.
+The finalized results above supersede the projected amounts and status.
+The public processor build stands alone. The exact historical replay also
+requires the archived bank at slot 537840927 and separate local helpers.
+The pre-upgrade checker pins the previous executable and will reject the upgraded state.
+
 The proposal uses the existing E1216 deployment. All token amounts below are
 integer base units at seven decimals. All SOL amounts are lamports unless shown as SOL.
 
@@ -11,8 +86,8 @@ integer base units at seven decimals. All SOL amounts are lamports unless shown 
   `2010dbd9e04651edcfbd36d4651452e4535f258b`, local PR #1
   `ac9980a10003dd76d00a61285f035676893dd455` and Devnet PR #2
   `85520a5c38b62c0ede6ae25febbcbc52ba380522`. PR #2 includes the later
-  [E1216 receipts](HTFP-V2-DEVNET-E1216-RECEIPTS.md). Its rebuilt ELF matches
-  the installed executable byte for byte.
+  [E1216 receipts](HTFP-V2-DEVNET-E1216-RECEIPTS.md). Its rebuilt ELF matched
+  the pre-upgrade executable byte for byte.
 * Review the [swap checks](HTFP-V2-RAYDIUM.md) and [instruction reference](HTFP-V2-INTERFACE.md)
   alongside `git diff 85520a5c a225b93e135b668127462100ba8cb0c72dcc6019 -- programs`.
   Preserve the 89-byte Volume, both historical commitments, nonce, custody and
@@ -58,7 +133,7 @@ or emulate all features of RPC version 4.5.0.
 | Passed on isolated forks | Eight combinations of the two creation settings and observation cadence, 42 outage and recovery transactions including 35 expected refusals, six execution or post-CPI failures, D48 and rent boundaries. Failed message accounts reverted except the payer's 5000 fee. |
 | Passed read-only | 30 historical account comparisons, 267 archived signatures in 263 transactions, 27 build identities, five dedicated roles, 41 negative readback checks. The latest comparison used finalized slot 537844800. |
 | Blocked in this runtime | Exact 4.5 resize and spill execution. Predicted separately from the active gates, minimum balances and upstream implementation. An independent release review remains open. |
-| Unrun | Historical V1 signed external-wSOL harness, which generates keypairs and signs. Unsigned V2 native surplus and rollback cases ran separately. No public simulation, signing, installation, trading, claim, LP lock, authority change or Mainnet operation. |
+| Unrun in the local phase | Historical V1 signed external-wSOL harness, which generates keypairs and signs. Unsigned V2 native surplus and rollback cases ran separately. No public simulation, signing, installation, trading, claim, LP lock, authority change or Mainnet operation. |
 
 The local 2500/500 market uses retained runtime images and synthetic balances.
 PR #1 refused each of the three changed configurations with 7025. All four
@@ -86,9 +161,9 @@ the limit and admitted 35321066200000000 after recomputing reserves.
 Zero output, incorrect account roles, paused swaps and malformed market
 state failed atomically.
 
-## Proposed in-place upgrade and bounded exercise
+## Historical proposal for the in-place upgrade and bounded exercise
 
-**No budget or transaction authority is assumed.** Exact identities, balances,
+The unsigned proposal assumed no transaction authority. Exact identities, balances,
 rent and active gates are in the [readback](HTFP-V2-READBACK.md).
 The program remains `EhBgdnHGhqpis7RruUvfo65yYFMTwsQE2i2K7ZrL1Svt`
 with ProgramData `7fiXo2ekC835cQqYgxHdppFkCURzvcNJdPSVkXv74WZz`.
@@ -97,8 +172,7 @@ are also fixed.
 The proposed payer and spill account is the prior funding source 4WK.
 The existing 13XK upgrade authority also controls the new temporary Buffer.
 P1 and P2 denote participants one and two. 8CSr is the original initializer.
-These payer, recipient and test quantity choices require separate approval,
-including the two test burns. No other launch action is part of this proposal.
+Separate approval covered these roles, quantities and both test burns once. No other launch action is part of this proposal.
 
 The unsigned file has 263 blockhash-free review messages with SHA-256
 `53310889cbbb17e3d019892409c782b68da18bcee86148ab48a3dafc58840882`.
