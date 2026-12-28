@@ -2,6 +2,8 @@
 
 **Review state: incomplete.** This manifest records approved requirements and published evidence. The release artifact, launch transactions and chain-specific inputs remain unresolved.
 
+**Launch policy `HTFP_LAUNCH_D48_V1`** applies to production dossiers. Declare this as `policy_version` alongside the `HTFP_LAUNCH_DOSSIER_V1` schema. D48 supersedes the shared control under historical D14. The [example](../tools/htfp_launch_manifest/EXAMPLE.json) remains incomplete. Checker exit 0 establishes documentary consistency only.
+
 ## Confirmed requirements
 
 | Decision | Requirement |
@@ -29,7 +31,7 @@ The reserved D33 identity is `CseQKCWvi4EA2o3oa11Age4p4xKWSLuzjWCzitASrPJu`. Its
 | Official market and Locker | **Unset.** Bind the CPMM, selected AmmConfig, creator-enabled BothToken pool, authorities, sorted mints, vaults, LP mint, observation, create-fee account, Locker, position, escrow and Fee Key. Authenticate actual executable and config fingerprints and external powers. [Available fee profile](../evidence/cpmm_fee_profile/README.md) |
 | Destinations | **Unset.** Identify public team, separate marketing, participant and funding accounts. Verify the founder's common payout owner and both creator and Fee Key authority routes. Existing Devnet wallets are pilot identities. |
 | LGE rows and rounding | **Unset.** Keep a simple final integer ledger with the contribution cutoff, recipients, funded lamports and actual HTFP base units. Reconcile the four fixed token tranches and the distributor's zero remainder. Reconcile the complementary integer SOL amounts to the full raised total. Small rounding differences were accepted, with no fixed tolerance, tie rule or dust destination selected. |
-| Volume controls (O04) | **Policy confirmed. Exact release evidence open.** Admit gross F at most `floor(X / 100)` for current authenticated effective HTFP reserve X. No shared bucket or pacing rule applies. Each bot can adjust its own order size and spacing. The installed Devnet bucket and 0.1% cap remain pilot-specific. [Candidate and account compatibility](../tests/production_volume/README.md) |
+| Volume controls (O04) | **Policy confirmed. Exact release evidence open.** Admit gross F at most `floor(X / 100)` for current authenticated effective HTFP reserve X. No shared bucket or pacing rule applies. Each bot can adjust its own order size and spacing. The historical Devnet V1 pilot uses a bucket and a 0.1% cap. Isolated Devnet V2 uses D48 with a separate 2,500/2,500 ppm test market. [Candidate and account compatibility](../tests/production_volume/README.md) |
 | Active-zero funding | **Unset.** Demonstrate a same-transaction assertion for every affected distribution and initial pool funding. Check the observed mint fee schedule and the execution-time active rate. |
 | Opening (O15) | **Unset.** Require the actual fee schedule receipt and runtime/epoch anchors, an established upper bound on pre-activation execution-bank timestamps and an admitted opening time. Hold if the approved window is missed. Earlier planning targeted a few hours after activation, with four hours used only in tests. The current decision accepts a later justified opening to preserve the confirmed economics. The production margin remains unresolved. [Timing assumptions and checker](../tools/htfp_launch_manifest/OPENING.md) |
 

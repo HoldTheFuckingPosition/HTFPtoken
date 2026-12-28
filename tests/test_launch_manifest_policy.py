@@ -9,6 +9,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+POLICY = "HTFP_LAUNCH_D48_V1"
 ALLOCATIONS = {
     "lge_base_units": 5_500_000_000_000_000_000,
     "pool_base_units": 3_500_000_000_000_000_000,
@@ -19,7 +20,9 @@ ALLOCATIONS = {
 
 class LaunchManifestPolicyTests(unittest.TestCase):
     def run_checker(self, **sections):
-        dossier = {"schema": "HTFP_LAUNCH_DOSSIER_V1", **sections}
+        return self.run_dossier({"schema": "HTFP_LAUNCH_DOSSIER_V1", "policy_version": POLICY, **sections})
+
+    def run_dossier(self, dossier):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "dossier.json"
             path.write_text(json.dumps(dossier), encoding="utf-8")
@@ -43,6 +46,36 @@ class LaunchManifestPolicyTests(unittest.TestCase):
 
     def findings(self, report, field):
         return {(finding["code"], finding["path"]) for finding in report[field]}
+
+    def test_explicit_version_independent_of_volume(self):
+        example = json.loads((ROOT / "tools/htfp_launch_manifest/EXAMPLE.json").read_text())
+        self.assertEqual(example["policy_version"], POLICY)
+        for data in (example, {"schema": example["schema"], "policy_version": POLICY}):
+            with self.subTest(volume="volume" in data):
+                status, report = self.run_dossier(data)
+                self.assertEqual(status, 0)
+                self.assertEqual(report["policy_version"], POLICY)
+                self.assertEqual(report["declared_policy_version"], POLICY)
+                self.assertEqual(report["production_readiness"], "NOT_ASSESSED")
+                self.assertEqual(report["approval"], "NOT_ESTABLISHED")
+                self.assertEqual(report["public_verification"], "NOT_PERFORMED")
+                self.assertTrue(report["unverified_assertions"])
+                self.assertEqual(("MISSING_INPUT", "volume.alpha") in
+                                 self.findings(report, "open_items"), "volume" not in data)
+                unversioned = {k: v for k, v in data.items() if k != "policy_version"}
+                for invalid in (unversioned, {**data, "policy_version": None}):
+                    status, report = self.run_dossier(invalid)
+                    self.assertEqual(status, 2)
+                    self.assertEqual(report["error"]["code"], "MISSING_POLICY_VERSION")
+                    self.assertEqual(report["policy_version"], POLICY)
+                    self.assertIsNone(report["declared_policy_version"])
+                for version in ("HTFP_LAUNCH_D14_V1", "HTFP_LAUNCH_D48_V2"):
+                    status, report = self.run_dossier({**data, "policy_version": version})
+                    self.assertEqual(status, 1)
+                    self.assertEqual(report["policy_version"], POLICY)
+                    self.assertEqual(report["declared_policy_version"], version)
+                    self.assertEqual(self.findings(report, "contradictions"),
+                                     {("POLICY_MISMATCH", "policy_version")})
 
     def test_production_volume_is_gross_one_percent_without_a_bucket(self):
         options = {

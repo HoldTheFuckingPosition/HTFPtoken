@@ -69,6 +69,7 @@
     "scheduling_epoch": null,
     "token_standard": "Token-2022"
   },
+  "policy_version": "HTFP_LAUNCH_D48_V1",
   "schema": "HTFP_LAUNCH_DOSSIER_V1",
   "volume": {
     "alpha": {"numerator": "1", "denominator": "100"},

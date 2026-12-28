@@ -146,7 +146,10 @@ def _parse(raw):
         raise InputError("TYPE_MISMATCH")
     if obj.get("schema") != "HTFP_LAUNCH_DOSSIER_V1":
         raise InputError("SCHEMA_MISMATCH", "schema")
-    _unknown(obj, set(p.GROUPS) | {"schema", "assertions"}, "$")
+    _unknown(obj, set(p.GROUPS) | {"schema", "policy_version", "assertions"}, "$")
+    if obj.get("policy_version") is None:
+        raise InputError("MISSING_POLICY_VERSION", "policy_version")
+    _field(obj["policy_version"], "text", "policy_version")
     values, assertions = {}, []
     for group in sorted(set(p.GROUPS) | {"assertions"}):
         section = obj.get(group)
@@ -179,11 +182,13 @@ def _parse(raw):
             if value is not None:
                 _field(value, kind, path)
             values[path] = value
-    return values, assertions
+    return values, assertions, obj["policy_version"]
 
 
 def _base(digest):
     return {"schema": "HTFP_LAUNCH_REPORT_V1", "scope": "DOCUMENTARY_ONLY",
+            "policy_version": p.POLICY_VERSION, "declared_policy_version": None,
+            "archived_policy_sources": dict(p.ARCHIVED_POLICY_SOURCES),
             "policy_sources": dict(p.POLICY_SOURCES), "input_sha256": digest,
             "outcome": "NO_DOCUMENTARY_CONTRADICTION_FOUND", "production_readiness": "NOT_ASSESSED",
             "public_verification": "NOT_PERFORMED", "approval": "NOT_ESTABLISHED", "error": None,
@@ -201,9 +206,15 @@ def _finding(code, path, sources):
     return {"code": code, "path": path, "source_ids": list(sources), "message": p.MESSAGES[code]}
 
 
-def _assess(values, assertions, digest):
+def _assess(values, assertions, version, digest):
     report = _base(digest)
     checks, contradictions, opened = report["checks"], report["contradictions"], report["open_items"]
+    report["declared_policy_version"] = version
+    matches = version == p.POLICY_VERSION
+    checks.append({"rule_id": "policy_version", "path": "policy_version",
+                   "result": "MATCH" if matches else "CONTRADICTION"})
+    if not matches:
+        contradictions.append(_finding("POLICY_MISMATCH", "policy_version", ["D48"]))
     derived = report["derived"]
     for path, value in sorted(values.items()):
         group = path.split(".", 1)[0]
@@ -328,10 +339,10 @@ def check_bytes(raw):
         return error_report("INPUT_TOO_LARGE")
     digest = hashlib.sha256(raw).hexdigest()
     try:
-        values, assertions = _parse(raw)
+        values, assertions, version = _parse(raw)
     except InputError as exc:
         return error_report(exc.code, exc.path, digest)
-    return _assess(values, assertions, digest)
+    return _assess(values, assertions, version, digest)
 
 
 def serialize(report):

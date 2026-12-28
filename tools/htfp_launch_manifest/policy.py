@@ -6,6 +6,9 @@ The current decision register incorporates S141's token tranches, D43's final
 metadata requirement, and D48's gross 1% per-operation limit.
 """
 
+# Independent of the JSON envelope. The archived D14 checker used the same schema.
+POLICY_VERSION = "HTFP_LAUNCH_D48_V1"
+
 GROUPS = {'allocation': {'complete': 'bool',
                 'entitlement_reference': 'text',
                 'final_distribution_wallet_remaining_base_units': 'u64',
@@ -216,6 +219,7 @@ ERRORS = {'CLI_USAGE': 'Pass exactly one local JSON dossier path.',
  'JSON_NUMBER_NOT_ALLOWED': 'Numeric fields must use canonical decimal strings.',
  'NESTING_LIMIT': 'Dossier JSON nesting exceeds depth 4.',
  'NONFINITE_JSON': 'Nonfinite JSON constants are unsupported.',
+ 'MISSING_POLICY_VERSION': 'An explicit launch policy version is required.',
  'SCHEMA_MISMATCH': 'Unsupported dossier schema.',
  'TYPE_MISMATCH': 'Dossier field has an unsupported type.',
  'UNKNOWN_FIELD': 'Unknown dossier field.'}
@@ -262,7 +266,13 @@ EXTERNAL_SOURCES = {'ACTIVATION_OPENING_TIMING': ['D04', 'D40', 'O15'],
  'MINT_STORAGE_AUTHORITIES': ['D01', 'D04', 'D05', 'D17', 'O13'],
  'PUBLIC_SOURCE_BINARY_RUNTIME_EQUIVALENCE': ['O14', 'O17']}
 
-POLICY_SOURCES = {'DECISION_REGISTER.md': 'c0d8442105db70d5d8b34757c242c994cf286b59fdcbeb43d331c2eb09dc036e',
+# Public D48 decision summary, pinned before this checker update.
+POLICY_SOURCES = {
+    "ac9980a10003dd76d00a61285f035676893dd455:docs/PRODUCTION-LAUNCH-MANIFEST.md":
+        "b713810f1c9b34872a51e0f7cd4d3fbafc9adfefe8316404c56572bd5bfc3c49"
+}
+
+ARCHIVED_POLICY_SOURCES = {'DECISION_REGISTER.md': 'c0d8442105db70d5d8b34757c242c994cf286b59fdcbeb43d331c2eb09dc036e',
  'HTFP_FUNCTIONAL_SPEC.md': '6f80fab441729fb742cbb6fe893e7e8944a1aa79edf0750155e848e2c4540eb9',
  'OPEN_QUESTIONS.md': '3a8abdfc46b6117a268343811579c73a7dc8ec05b9e0f4e8c0a097e8cd71708a',
  'SECURITY_REQUIREMENTS.md': '966ca82678f4df1cfee21c3649c29e7df304b41b46c097cb9d76a42730804602'}
