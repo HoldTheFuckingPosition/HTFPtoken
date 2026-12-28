@@ -6,23 +6,33 @@ The rent paid to establish the permanent zero-data SOL reserve is technical fund
 
 With gross SOL `B`, the authenticated technical basis `T`, and the runtime zero-data minimum `L`, backing is `B − T`. Redeem refuses before burning when `B < T` or `L > T`. Otherwise it pays `floor((B − T) × tokens_burned / actual_pre_burn_supply)`, subject to the holder's minimum. Full redemption leaves the technical deposit. The native 800-bps transfer tax, existing 3/8 burn and 5/8 gross sale split, and 1% gross sale cap remain in force in the production target. [Reserve and sponsor code](../programs/htfp-devnet-processor/src/reserve_storage.rs) · [Redeem](../programs/htfp-devnet-processor/src/lib.rs) · [Launch rules](PRODUCTION-LAUNCH-MANIFEST.md)
 
-## Production ABI
+## V2 ABI
 
 The canonical record uses seeds `htfp-reserve-storage` and the fixed mint. Its 17 bytes hold the eight-byte marker `HTFPRNT1`, the canonical bump and the funded technical lamports as a little-endian u64. Fresh Initialize adds the writable record at index 10. The existing reserve is writable. Redeem uses the readonly record at index 9, before any multisig signer roles.
 
-Top-up uses 22 data bytes: `HTFP`, version `1`, opcode `7`, expected technical basis as a little-endian u64, and exact amount as a little-endian u64. Accounts in order are a distinct writable signing System payer, the writable canonical zero-data reserve, the writable canonical record and the executable readonly System Program. Require `B ≥ T`, a matching expected basis and the exact positive gap `A = L − T` from runtime Rent. The native transfer and record update are atomic. Exact deltas leave `(B + A) − (T + A) = B − T`. A payer acquires zero ownership, governance, withdrawal or refund rights. Competing, stale, zero, wrongly funded or already satisfied quotes fail. Existing covered rent needs no top-up.
+The 22-byte top-up instruction contains `HTFP`, version `1`, opcode `7`, expected technical basis as a little-endian u64, and exact amount as a little-endian u64. Accounts in order are a distinct writable signing System payer, the writable canonical zero-data reserve, the writable canonical record and the executable readonly System Program. Require `B ≥ T`, a matching expected basis and the exact positive gap `A = L − T` from runtime Rent. The native transfer and record update are atomic. Exact deltas leave `(B + A) − (T + A) = B − T`. A payer acquires zero ownership, governance, withdrawal or refund rights. Competing, stale, zero, wrongly funded or already satisfied quotes fail. Existing covered rent needs no top-up.
 
-## Candidate and installed releases
+## Candidate and installed releases · 2026-12-28
 
-The local production-profile candidate with the test-market binding is **237,904 bytes**, SHA-256 `cb4af1cd9983872691a74c4eb11e03ce6967ac9f8c044a55b1fed730968f56bc`. Its reproducible inputs include the reviewed gross-volume source `e486cf164a1768ab05598d823764abb8ec26efaa` and this reserve update.
+The PR #1 baseline with the local test-market binding is **237,904 bytes**, SHA-256 `cb4af1cd9983872691a74c4eb11e03ce6967ac9f8c044a55b1fed730968f56bc`. Its reproducible inputs include the reviewed gross-volume source `e486cf164a1768ab05598d823764abb8ec26efaa` and the reserve update. The [source history](HTFP-SOURCE-HISTORY.md) identifies the public revisions.
 
-The historical Testnet pilot was installed at slot **463113698** and the historical full Devnet processor at **523855963**. The latter public fee cycle uses Volume V1 and the experimental 2,500/2,500 ppm profile. The local V2 candidate requires a fresh state, including Volume V2. Historical reserve quotes must be interpreted under the historical rules. Public installation and actual production mint/market/authority bindings remain open. The exact zero-rate funding, native 800-bps activation and official opening constraints remain release gates. [Installed Devnet evidence](../evidence/devnet_processor_upgrade/README.md) · [Official opening policy](../tools/htfp_launch_manifest/OPENING.md)
+The historical Testnet pilot was installed at slot **463113698** and the historical full Devnet processor at **523855963**. The latter public fee cycle uses Volume V1 and the experimental 2,500/2,500 ppm profile. The [isolated Devnet V2 instance](HTFP-V2-DEVNET-E1216-RECEIPTS.md) already has its technical record and Volume V2. Upgrading it in place preserves both accounts. Historical reserve quotes must be interpreted under the historical rules. Actual Mainnet mint, market and authority bindings remain open. The exact zero-rate funding, native 800-bps activation and official opening constraints remain release gates. [Installed Devnet evidence](../evidence/devnet_processor_upgrade/README.md) · [Official opening policy](../tools/htfp_launch_manifest/OPENING.md)
 
-## Reproduce the local candidate
+## Current local D48 candidate
+
+Use [the updated local build](../tests/production_volume/README.md) with
+`--features local-test-market` for the offline 2,500/500 ppm test market.
+Use the [separate isolated build](../programs/htfp-devnet-processor/README.md)
+for Devnet V2.
+
+## Reproduce the historical PR #1 local baseline
 
 Use platform-tools v1.54 and the exact Cargo lock. The included deterministic market binding SHA-256 is `9b02a742992787656ea704993b33f027d0e36215e6aef26e85a179044d2d162e`. It represents a local 2,500/500 ppm test market, with its own genesis binding.
 
 ```sh
+pr1=$(mktemp -d)
+git archive ac9980a10003dd76d00a61285f035676893dd455 | tar -xf - -C "$pr1"
+cd "$pr1"
 platform=${HTFP_PLATFORM_TOOLS:?Select the Anza platform-tools v1.54 directory}
 out="$PWD/target/reserve-release"
 export PATH="$platform/rust/bin:$platform/llvm/bin:$PATH"
