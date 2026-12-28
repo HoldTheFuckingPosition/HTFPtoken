@@ -1,16 +1,45 @@
 use super::*;
-// Literal observed mint bytes, not a reconstructed bootstrap or existing-key fixture.
-const CAPTURED_MINT:[u8;459]=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 232, 137, 4, 35, 199, 138, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 108, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 151, 159, 95, 220, 242, 155, 247, 35, 20, 119, 11, 58, 249, 207, 16, 219, 232, 140, 182, 78, 54, 73, 171, 204, 56, 109, 110, 142, 165, 72, 247, 210, 0, 0, 0, 0, 0, 0, 0, 0, 184, 4, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 186, 4, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 32, 3, 18, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 92, 51, 40, 67, 65, 31, 53, 156, 170, 108, 202, 93, 69, 187, 198, 42, 67, 154, 59, 183, 106, 14, 57, 110, 186, 32, 134, 179, 45, 105, 207, 19, 0, 109, 0, 52, 21, 183, 233, 223, 171, 124, 108, 165, 8, 40, 73, 42, 119, 76, 0, 154, 1, 219, 15, 117, 222, 66, 193, 132, 190, 246, 143, 108, 90, 143, 67, 100, 92, 51, 40, 67, 65, 31, 53, 156, 170, 108, 202, 93, 69, 187, 198, 42, 67, 154, 59, 183, 106, 14, 57, 110, 186, 32, 134, 179, 45, 105, 207, 25, 0, 0, 0, 72, 111, 108, 100, 32, 84, 104, 101, 32, 70, 117, 99, 107, 105, 110, 103, 32, 80, 111, 115, 105, 116, 105, 111, 110, 4, 0, 0, 0, 72, 84, 70, 80, 0, 0, 0, 0, 0, 0, 0, 0];
+// The selected capture and expected epoch follow the build, never a parsed mint field.
+const E1208: &[u8; 459] = include_bytes!("../../../tests/production_volume/fixtures/mint-e1208.bin");
+const E1216: &[u8; 459] = include_bytes!("../../../tests/production_volume/fixtures/mint-e1216.bin");
+const ISOLATED: bool = cfg!(all(feature = "production-volume-policy", not(feature = "local-test-market")));
+const CAPTURED_MINT: &[u8; 459] = if ISOLATED { E1216 } else { E1208 };
+const ISSUED: u64 = 10_000_000_000_000_000_000;
+
+#[test]
+fn bootstrap_accepts_only_the_selected_capture() {
+    let (own_epoch, other_epoch, other) = if ISOLATED {
+        (1216, 1208, E1208)
+    } else {
+        (1208, 1216, E1216)
+    };
+    assert_eq!(crate::verify_profile(&crate::PROGRAM), Ok(()));
+    assert_eq!(crate::assert_bootstrap_epoch(own_epoch), Ok(()));
+    assert_eq!(crate::assert_bootstrap_epoch(other_epoch), Err(fail(7016)));
+    assert_eq!(bootstrap(CAPTURED_MINT), Ok(()));
+    assert_eq!(ongoing(CAPTURED_MINT), Ok((ISSUED, 0)));
+    assert_eq!(bootstrap(other), Err(fail(7016)));
+    assert_eq!(ongoing(other), Err(fail(7016)));
+}
+
+#[test]
+fn ongoing_allows_post_issuance_supply_and_withholding() {
+    // Synthetic ongoing state. Initialization checks the initial supply separately.
+    let mut current = *CAPTURED_MINT;
+    current[36..44].copy_from_slice(&(ISSUED - 3).to_le_bytes());
+    current[234..242].copy_from_slice(&2u64.to_le_bytes());
+    assert_eq!(ongoing(&current), Ok((ISSUED - 3, 2)));
+}
+
 #[test]
 fn rich_metadata_economic_header_and_cosmetic_mutability() {
     let original=CAPTURED_MINT.to_vec();
-    assert_eq!(ongoing(&original),Ok((SUPPLY,0)));assert_eq!(bootstrap(&original),Ok(()));
     let mut changed=original.clone();changed[350..382].fill(0x42);changed[414..].fill(0xff);
-    assert_eq!(ongoing(&changed),Ok((SUPPLY,0)));assert_eq!(bootstrap(&changed),Err(fail(7016)));
+    assert_eq!(ongoing(&changed),Ok((ISSUED,0)));assert_eq!(bootstrap(&changed),Err(fail(7016)));
     let mut grown=original.clone();grown[348..350].copy_from_slice(&1133u16.to_le_bytes());grown.extend_from_slice(&[0x5a;1024]);
-    assert_eq!(ongoing(&grown),Ok((SUPPLY,0)));assert_eq!(bootstrap(&grown),Err(fail(7016)));
+    assert_eq!(ongoing(&grown),Ok((ISSUED,0)));assert_eq!(bootstrap(&grown),Err(fail(7016)));
     let mut inactive=original.clone();inactive[4..36].fill(0xff);inactive[50..82].fill(0xfe);
-    assert_eq!(ongoing(&inactive),Ok((SUPPLY,0)));assert_eq!(bootstrap(&inactive),Ok(()));
+    assert_eq!(ongoing(&inactive),Ok((ISSUED,0)));assert_eq!(bootstrap(&inactive),Ok(()));
     for offset in [0usize,46,170,202,242,250,258,260,268,276,282,314,382] {
         let mut bad=original.clone();bad[offset]^=1;
         assert_eq!(ongoing(&bad),Err(fail(7016)),"economic offset{offset}");
