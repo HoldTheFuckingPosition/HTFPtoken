@@ -47,6 +47,22 @@ class LaunchManifestPolicyTests(unittest.TestCase):
     def findings(self, report, field):
         return {(finding["code"], finding["path"]) for finding in report[field]}
 
+    def test_example_stays_incomplete_and_rejects_devnet_creator_fee(self):
+        example = json.loads((ROOT / "tools/htfp_launch_manifest/EXAMPLE.json").read_text())
+        code, report = self.run_dossier(example)
+        self.assertEqual((code, len(report["open_items"]), len(report["unverified_assertions"])),
+                         (0, 26, 7))
+        self.assertEqual(report["production_readiness"], "NOT_ASSESSED")
+        example["market"]["creator_fee_ppm"] = "2500"
+        code, report = self.run_dossier(example)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.findings(report, "contradictions"),
+                         {("POLICY_MISMATCH", "market.creator_fee_ppm")})
+        example["market"]["creator_fee_ppm"] = "500"
+        del example["policy_version"]
+        code, report = self.run_dossier(example)
+        self.assertEqual((code, report["error"]["code"]), (2, "MISSING_POLICY_VERSION"))
+
     def test_explicit_version_independent_of_volume(self):
         example = json.loads((ROOT / "tools/htfp_launch_manifest/EXAMPLE.json").read_text())
         self.assertEqual(example["policy_version"], POLICY)
