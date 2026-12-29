@@ -1,5 +1,5 @@
-//! Distinct PROPOSED Devnet processor over the accepted rich c24 core.
-//! Default profile denies all calls; no public upgrade or production parameters.
+//! HTFP processor. The default profile denies all calls.
+//! The typed release and the pinned pilots use separate build inputs.
 #![allow(deprecated)]
 use solana_program::{
     account_info::AccountInfo, clock::Clock, entrypoint, entrypoint::ProgramResult, hash::{hash, hashv},
@@ -7,12 +7,14 @@ use solana_program::{
     program::{invoke, invoke_signed}, program_error::ProgramError, pubkey::Pubkey,
     rent::Rent, system_instruction, system_program, sysvar::{self, Sysvar},
 };
-// Only isolated V2 uses E1216. V1 and the local D48 fixture use E1208.
+// Keep both historical bootstrap bindings byte-for-byte intact.
+#[cfg(not(feature = "release-profile"))]
 #[cfg_attr(
     any(not(feature = "production-volume-policy"), feature = "local-test-market"),
     path = "../profiles/legacy-devnet-genesis.rs"
 )]
 mod devnet_profile;
+#[cfg(not(feature = "release-profile"))]
 use devnet_profile::*;
 const SUPPLY: u64 = 10_000_000_000_000_000_000;
 const LEGACY: Pubkey = solana_program::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -21,16 +23,24 @@ type Res<T> = Result<T, ProgramError>;
 macro_rules! check {
     ($condition:expr, $code:expr) => { if !($condition) { return Err(ProgramError::Custom($code)); } };
 }
+#[cfg(feature = "release-profile")]
+mod release_profile;
+#[cfg(feature = "release-profile")]
+use release_profile::{self as processing_profile, *};
+
 mod metadata_mint;
 #[cfg(feature = "production-volume-policy")]
 mod reserve_storage;
 #[cfg(all(feature = "devnet-tax-processor", feature = "production-volume-policy"))]
 compile_error!("Select either the installed Devnet profile or the isolated production volume policy");
 
-#[cfg(feature = "devnet-tax-processor")]
+#[cfg(all(feature = "release-profile", feature = "local-test-market"))]
+compile_error!("Fixture and release features are mutually exclusive");
+
+#[cfg(all(feature = "devnet-tax-processor", not(feature = "release-profile")))]
 mod processing_profile;
 
-#[cfg(all(feature = "production-volume-policy", not(feature = "devnet-tax-processor")))]
+#[cfg(all(feature = "production-volume-policy", not(any(feature = "devnet-tax-processor", feature = "release-profile"))))]
 mod processing_profile {
     // Keep the explicit release input but only compile reviewed, bundled code.
     // A cross-profile input or edited external fixture must fail the build.
@@ -100,6 +110,7 @@ fn verify_profile(id:&Pubkey)->ProgramResult {
     check!(cfg!(feature="devnet-metadata"),7015);
     check!(id==&PROGRAM,7001);
     check!(hash(&PREIMAGE).to_bytes()==COMMITMENT,7016);
+    #[cfg(not(feature = "release-profile"))]
     check!(&PREIMAGE[..16]==b"HTFP_META_DEV_V1" && PREIMAGE[16..20]==[1,0,5,1],7016);
     let keys=[PROGRAM,MINT,TOKEN2022,SYSTEM,RESERVE,INITIALIZER,GENESIS_HOLDING,GENESIS_OWNER,CONFIG,INVENTORY,TAX_AUTHORITY,CUSTODY];
     for (i,k) in keys.iter().enumerate(){check!(&PREIMAGE[20+i*32..52+i*32]==k.as_ref(),7016);}
@@ -107,12 +118,17 @@ fn verify_profile(id:&Pubkey)->ProgramResult {
     check!(BOOTSTRAP_EPOCH==CREATION_EPOCH && BOOTSTRAP_EPOCH==SCHEDULING_EPOCH && BOOTSTRAP_EPOCH.checked_add(2)==Some(ACTIVATION_EPOCH),7016);
     check!(PREIMAGE[428]==7 && u64_at(&PREIMAGE,429)?==SUPPLY,7016);
     check!(u16_at(&PREIMAGE,437)?==0 && u16_at(&PREIMAGE,439)?==800 && u64_at(&PREIMAGE,441)?==u64::MAX,7016);
-    check!(&PREIMAGE[449..474]==[175,0,20,0,203,1,178,0,90,1,3,0,1,0,18,0,19,0,1,0,2,0,1,32,0],7016);
-    check!(&PREIMAGE[474..506]==INITIALIZER.as_ref(),7016);
-    check!(&PREIMAGE[506..553]==[25,0,72,111,108,100,32,84,104,101,32,70,117,99,107,105,110,103,32,80,111,115,105,116,105,111,110,4,0,72,84,70,80,0,0,0,0,0,0,80,0,255,255,93,1,1,0],7016);
-    check!(&PREIMAGE[553..578]==b"\x17\x00htfp-devnet1-holding-v1" && PREIMAGE[578..583]==bumps()? && PREIMAGE[583..585]==[1,0],7016);
-    check!(Pubkey::create_with_seed(&INITIALIZER,"htfp-devnet1-holding-v1",&TOKEN2022).map_err(|_|fail(7016))?==GENESIS_HOLDING,7016);
-    check!(Pubkey::create_with_seed(&INITIALIZER,"htfp-devnet1-mint-v1",&TOKEN2022).map_err(|_|fail(7016))?==MINT,7016);
+    #[cfg(feature = "release-profile")]
+    release_profile::verify_genesis()?;
+    #[cfg(not(feature = "release-profile"))]
+    {
+        check!(&PREIMAGE[449..474]==[175,0,20,0,203,1,178,0,90,1,3,0,1,0,18,0,19,0,1,0,2,0,1,32,0],7016);
+        check!(&PREIMAGE[474..506]==INITIALIZER.as_ref(),7016);
+        check!(&PREIMAGE[506..553]==[25,0,72,111,108,100,32,84,104,101,32,70,117,99,107,105,110,103,32,80,111,115,105,116,105,111,110,4,0,72,84,70,80,0,0,0,0,0,0,80,0,255,255,93,1,1,0],7016);
+        check!(&PREIMAGE[553..578]==b"\x17\x00htfp-devnet1-holding-v1" && PREIMAGE[578..583]==bumps()? && PREIMAGE[583..585]==[1,0],7016);
+        check!(Pubkey::create_with_seed(&INITIALIZER,"htfp-devnet1-holding-v1",&TOKEN2022).map_err(|_|fail(7016))?==GENESIS_HOLDING,7016);
+        check!(Pubkey::create_with_seed(&INITIALIZER,"htfp-devnet1-mint-v1",&TOKEN2022).map_err(|_|fail(7016))?==MINT,7016);
+    }
     #[cfg(any(feature = "devnet-tax-processor", feature = "production-volume-policy"))]
     processing::verify_binding()?;
     Ok(())
@@ -206,7 +222,14 @@ fn initialize(a:&[AccountInfo])->ProgramResult{
     for ai in [cfg,inv,cust]{check!(system_zero(ai),7017);}
     let ms=mint(m)?;
     metadata_mint::bootstrap(&m.try_borrow_data()?)?;
-    let gs=token(g,true)?;
+    #[cfg(feature = "release-profile")]
+    {
+        assert_bootstrap_epoch(Clock::get()?.epoch)?;
+        // Founder ATA. Only ImmutableOwner and TransferFeeAmount are admissible.
+        let holding = g.try_borrow_data()?;
+        check!(holding.len() == 182 && holding[165..174] == [2,7,0,0,0,2,0,8,0],7016);
+    }
+    let gs=token(g,!cfg!(feature="release-profile"))?;
     check!(ms.supply==SUPPLY && ms.withheld==0 && gs.amount==SUPPLY && gs.withheld==0 &&
         gs.owner==GENESIS_OWNER && gs.delegate.is_none() && gs.close.is_none() && gs.allowance==0 && gs.state==1,7016);
     let m_before=hash(&m.try_borrow_data()?).to_bytes();
@@ -239,7 +262,7 @@ fn initialize(a:&[AccountInfo])->ProgramResult{
     #[cfg(feature = "production-volume-policy")]
     reserve_plan.fund(&a[10], res, i, sys)?;
     let cs=custody(cust)?;check!(cs.amount==0 && cs.withheld==0,7013);
-    check!(mint(m)?==ms && token(g,true)?==gs && *g.try_borrow_data()?==g_before.as_slice(),7013);
+    check!(mint(m)?==ms && token(g,!cfg!(feature="release-profile"))?==gs && *g.try_borrow_data()?==g_before.as_slice(),7013);
     check!(hash(&m.try_borrow_data()?).to_bytes()==m_before,7013);
     check!([m.lamports(),g.lamports(),tax.lamports()]==immutable_balances && res.lamports()==expected_reserve,7013);
     check!(payer_before.checked_sub(i.lamports())==Some(storage),7013);

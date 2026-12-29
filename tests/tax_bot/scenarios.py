@@ -17,7 +17,7 @@ from solders.transaction import Transaction
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.devnet_readback import current
 from tools.tax_bot.__main__ import store
-from tools.tax_bot.local import Bank, disposable, initialize, run_packet, system_account
+from tools.tax_bot.local import Bank, disposable, initialize, run_packet, system_account, validate_process
 from tools.tax_bot.planner import (FEE, PK, R, Policy, data, inventory, ix, packet, plan,
                                    raw, require, temporary, u64)
 
@@ -130,6 +130,49 @@ def competing(snapshot, runner):
                 alternative=other, fresh=primary.choose(policy))
 
 
+def changed_market(snapshot, runner):
+    """Reallocate the same total after booking. No admin instruction or external service."""
+    rows = activity(snapshot, runner)
+    cfg, pool = R['AMM_CONFIG'], R['POOL']
+    rows[cfg] = amend(amend(rows[cfg], 12, pack('<Q', 2500)), 108, pack('<Q', 2500))
+    bank = Bank(initialize(dict(accounts=rows), 20_000_000), runner)
+    policy = Policy()
+    require(bank.execute(bank.choose(policy), policy)['operation'] == 'Recover', 'booking')
+    stale = bank.choose(policy)
+    original = bank.rows[pool]
+    bank.rows[pool] = amend(original, 329, bytes([raw(original)[329] | 4]))
+    require(bank.choose(policy)['reason'] == 'market unavailable', 'paused market')
+    bank.rows[pool] = original
+    bank.rows[cfg] = amend(amend(bank.rows[cfg], 12, pack('<QQQ', 1000, 130000, 50000)),
+                           108, pack('<Q', 4000))
+    fresh = bank.choose(policy)
+    require(stale['lot']['credit'] == fresh['lot']['credit'] and
+            stale['lot']['creator'] != fresh['lot']['creator'], 'fee reallocation')
+    try:
+        bank.execute(stale, policy)
+    except ValueError as exc:
+        require(str(exc) == 'stale or deferred plan' and bank.state['transactions'] == 1, 'stale check')
+    else:
+        raise ValueError('stale liability split accepted')
+    before = bank.rows
+    receipt = bank.execute(fresh, policy)
+    require(receipt['operation'] == 'Process+Finalize', 'duplicate booking')
+
+    # Corrupt only the allocation in a copy of the receipt. Leave price,
+    # total fees, reserve credit, balances and the executed bank untouched.
+    settled = data(bank.rows, 'POOL')
+    shifted = amend(bank.rows[pool], 349, pack('<Q', u64(settled, 349)+1))
+    shifted = amend(shifted, 365, pack('<Q', u64(settled, 365)-1))
+    try:
+        validate_process(before, {**bank.rows, pool: shifted}, fresh, [])
+    except ValueError as exc:
+        require(str(exc) == 'pool fee liabilities', 'unexpected mismatch')
+    else:
+        raise ValueError('wrong liability deltas accepted')
+    return dict(prior=stale['lot'], revised=fresh['lot'], settlement=receipt, stale_refused=True,
+                paused_deferred=True, wrong_allocation_refused=True)
+
+
 def deposit_and_redeem(snapshot, runner):
     rows, holder, source = holder_fork(snapshot)
     # No bot, no live market, and a distinct ordinary System payment.
@@ -137,28 +180,38 @@ def deposit_and_redeem(snapshot, runner):
     donor = Keypair()
     donor_key, holder_key = str(donor.pubkey()), str(holder.pubkey())
     rows[donor_key] = system_account(2_000_000)
-    transfer_ix = transfer(dict(from_pubkey=donor.pubkey(), to_pubkey=PK(R['RESERVE']), lamports=12341))
+    payment = 3510
+    transfer_ix = transfer(dict(from_pubkey=donor.pubkey(), to_pubkey=PK(R['RESERVE']), lamports=payment))
     paid = local_tx(rows, runner, donor, [transfer_ix])
     require({k for k in rows.keys() | paid.keys() if rows.get(k) != paid.get(k)}
             == {donor_key, R['RESERVE']}, 'deposit changed unrelated accounts')
-    require(rows[donor_key]['lamports']-paid[donor_key]['lamports'] == 12341+FEE, 'payment fee')
+    require(rows[donor_key]['lamports']-paid[donor_key]['lamports'] == payment+FEE, 'payment fee')
     before, after = inventory(rows), inventory(paid)
-    require(after == dict(before, reserve=before['reserve']+12341), 'deposit book delta')
+    require(after == dict(before, reserve=before['reserve']+payment), 'deposit book delta')
     amount = 10**17
     def redemption(inv):
         return amount * (inv['reserve']-inv['basis']) // inv['supply']
     prior, current_quote = redemption(before), redemption(after)
     roles = [R['CONFIG'], R['INVENTORY'], R['MINT'], source, R['RESERVE'], donor_key, holder_key,
              R['TOKEN2022'], R['SYSTEM'], R['RESERVE_STORAGE']]
-    redeem = ix(pack('<BQQ', 2, amount, current_quote)+bytes(donor.pubkey())+bytes(2),
-                roles, set(roles[1:6]), holder_key)
-    final = local_tx(paid, runner, holder, [redeem])
+    def redeem(minimum):
+        instruction = ix(pack('<BQQ', 2, amount, minimum)+bytes(donor.pubkey())+bytes(2),
+                         roles, set(roles[1:6]), holder_key)
+        return local_tx(paid, runner, holder, [instruction])
+    try:
+        redeem(current_quote + 1)
+    except ValueError as exc:
+        require('InstructionError(1, Custom(7009))' in str(exc), 'wrong minimum error')
+    else:
+        raise ValueError('excessive redemption minimum accepted')
+    final = redeem(current_quote)
     require(final[donor_key]['lamports']-paid[donor_key]['lamports'] == current_quote, 'payee')
     require(u64(raw(paid[source]), 64)-u64(raw(final[source]), 64) == amount, 'holder')
     end = inventory(final)
     require(end == dict(after, reserve=after['reserve']-current_quote, supply=after['supply']-amount),
             'holder redemption without bot')
-    return dict(payment=12341, payer_fee=FEE, before=before, after_payment=after, burn=amount,
+    return dict(payment=payment, payer_fee=FEE, before=before, after_payment=after, burn=amount,
+                excessive_minimum_rejected=current_quote+1, minimum_error=7009,
                 quote_before=prior, quote_after=current_quote, payout=current_quote, after_redemption=end)
 
 
@@ -174,6 +227,7 @@ def main():
                           program=report['images']['PROGRAM'],
                           cycles=recovery_restart(snapshot, args.runner),
                           competing=competing(snapshot, args.runner),
+                          changed_market=changed_market(snapshot, args.runner),
                           external_payment=deposit_and_redeem(snapshot, args.runner)), indent=2))
 
 

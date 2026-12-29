@@ -1,15 +1,13 @@
 """One private Agave bank. No network client, key material or signed transactions."""
 from base64 import b64decode, b64encode
-from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
 from struct import unpack_from
 
+from tools.devnet_readback import current
 from .planner import (FEE, PK, R, Policy, data, inventory, market, packet, plan, process,
                       raw, recover, require, tax_offset, temporary, u64)
-
-ELF = 'db1c1038f538340d399d2c713fdc122ceb341dc52aa88a72a69502199ccd7657'
 
 
 def system_account(lamports):
@@ -87,6 +85,7 @@ def validate_process(before, after, chosen, logs):
         require(after[R[role]]['lamports']-before[R[role]]['lamports'] ==
                 (delta if role == 'VAULT_WSOL' else 0), 'native vault movement')
     require(market(after)['vault_tax'] == chosen['market']['vault_tax']+lot['tax'], 'sale withholding')
+    require(before[R['AMM_CONFIG']] == after[R['AMM_CONFIG']], 'AmmConfig changed during settlement')
     for offset, delta in [(341, 0), (357, 0), (397, 0), (349, lot['protocol']),
                           (365, lot['fund']), (405, lot['creator'])]:
         require(u64(data(after, 'POOL'), offset) == u64(data(before, 'POOL'), offset)+delta,
@@ -103,8 +102,7 @@ def validate_process(before, after, chosen, logs):
 class Bank:
     def __init__(self, state, runner, checkpoint=lambda _: None):
         self.state, self.runner, self.checkpoint = state, runner, checkpoint
-        image = data(self.rows, 'PROGRAM_DATA')[45:]
-        require(len(image) == 224272 and sha256(image).hexdigest() == ELF, 'unexpected V2 image')
+        current.trusted_program(self.rows, R)
 
     @property
     def rows(self):

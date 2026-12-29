@@ -14,8 +14,10 @@ else:
     import check
 
 MIN_SLOT = 537856219
-UPGRADE_SLOT = 537855983
-PROGRAM_SHA = 'db1c1038f538340d399d2c713fdc122ceb341dc52aa88a72a69502199ccd7657'
+UPGRADE_SLOT = 538240542
+PROGRAM_SIZE = 216752
+PROGRAM_SHA = '18a4421b688859c77e2a9407e05f67f545c3bfe91cbd01e12c412f1dba2e95a7'
+PPM = 1_000_000
 COMMITMENT = '581b50b271ca5aba3febc35c4906d1ba4181b855375c3c35a4f0ec77157c3168'
 LOCKER = 'DRay25Usp3YJAi7beckgpGUC7mGJ2cR1AVPxhYfwVCUX'
 LOCK_AUTH = '7qWVV8UY2bRJfDLP4s37YzBPKUkVB46DStYJBpYbQzu3'
@@ -48,7 +50,7 @@ def temporary(k, sequence):
     return str(pda(k['PROGRAM'], b'htfp-tmp-wsol', key(k['MINT']), struct.pack('<Q', sequence))[0])
 
 
-def capture(min_slot=MIN_SLOT, extra_addresses=()):
+def capture(min_slot=MIN_SLOT, extra_addresses=(), *, for_tax=False):
     """Fetch one finalized bank. Use a preliminary Volume read only to derive the next temporary PDA."""
     require(check.rpc('getGenesisHash', []) == check.GENESIS, 'expected Solana Devnet')
     k = check.addresses()
@@ -57,7 +59,17 @@ def capture(min_slot=MIN_SLOT, extra_addresses=()):
     row = volume['value']
     require(row and row['owner'] == k['PROGRAM'] and row['space'] == 89, 'Volume')
     sequence = u64(raw(row), 59)
-    keys = set(k.values()) | set(auxiliary(k).values()) | {temporary(k, sequence)}
+    aux = auxiliary(k)
+    if for_tax:
+        # The founder's token accounts are optional withholding sources. The
+        # payer, fee collectors and Locker have no role in the conversion.
+        omit = {'source', 'INITIALIZER', 'GENESIS_OWNER', 'deployment-payer', 'CREATOR_SHARE',
+                'LP_ATA', 'LP_MINT', 'WSOL_ATA', 'ATA', 'OLD_BUFFER',
+                'participant-one', 'participant-two', 'marketing', 'team'}
+        keys = {address for role, address in k.items() if role not in omit} | {aux['creatorHTFP']}
+    else:
+        keys = set(k.values()) | set(aux.values())
+    keys.add(temporary(k, sequence))
     keys.update(str(Pubkey.from_string(a)) for a in extra_addresses)
     require(len(keys) <= 100, 'too many accounts for one finalized read')
     order = sorted(keys)
@@ -84,6 +96,13 @@ def program_image(accounts, program, program_data):
     require(len(data) > 45 and data[:4] == b'\x03\0\0\0' and data[12] in (0, 1), 'ProgramData header')
     return dict(slot=u64(data, 4), authority=str(Pubkey.from_bytes(data[13:45])) if data[12] else None,
                 size=len(data)-45, sha256=check.sha(data[45:]))
+
+
+def trusted_program(accounts, k):
+    image = program_image(accounts, k['PROGRAM'], k['PROGRAM_DATA'])
+    require(image == dict(slot=UPGRADE_SLOT, authority=k['deployment-payer'], size=PROGRAM_SIZE,
+                          sha256=PROGRAM_SHA), 'HTFP deployment changed, review provenance')
+    return image
 
 
 def token(row, k, mint, owner):
@@ -137,11 +156,24 @@ def creator_quote(gross, ppm, bps):
     return dict(gross=gross, protocol=protocol, withheld=tax, net=gross-protocol-tax)
 
 
-def market(rows, k, tokens, now):
+def check_rates(trade, creator, protocol, fund):
+    require(all(type(v) is int and v >= 0 for v in (trade, creator, protocol, fund))
+            and trade + creator < PPM and protocol + fund <= PPM, 'invalid CPMM rates')
+
+
+def market_tokens(rows, k):
+    return {role: token(rows[role], k, mint, k['AMM_AUTHORITY'])
+            for role, mint in [('VAULT_HTFP', 'MINT'), ('VAULT_WSOL', 'WSOL_MINT')]}
+
+
+def market(rows, k, tokens, now, *, collections=True):
     cfg = read(rows['AMM_CONFIG'], k['AMM'], 236)
-    release = cfg[:9] + b'\0' + cfg[10:36] + struct.pack('<Q', 150_000_000) + cfg[44:]
-    require(cfg[9] <= 1 and check.sha(release) ==
-            '3b5ca2f3187261cc048e2353789242067c3aff19cab67168f86dbbd29d99f21c', 'AmmConfig')
+    index = struct.unpack_from('<H', cfg, 10)[0]
+    addr, bump = pda(k['AMM'], b'amm_config', struct.pack('>H', index))
+    require(cfg[:8] == sha256(b'account:AmmConfig').digest()[:8] and cfg[8] == bump
+            and cfg[9] <= 1 and index == 0 and str(addr) == k['AMM_CONFIG'], 'AmmConfig identity')
+    trade_rate, creator_rate, protocol_rate, fund_rate = (u64(cfg, at) for at in (12, 108, 20, 28))
+    check_rates(trade_rate, creator_rate, protocol_rate, fund_rate)
     pool = read(rows['POOL'], k['AMM'], 637)
     ordered = ['AMM_CONFIG', 'INITIALIZER', 'VAULT_WSOL', 'VAULT_HTFP', 'LP_MINT', 'WSOL_MINT',
                'MINT', 'LEGACY_TOKEN', 'TOKEN2022', 'OBSERVATION']
@@ -153,37 +185,46 @@ def market(rows, k, tokens, now):
     require(obs[:8] == bytes.fromhex('7aaec5358109a584') and obs[8] <= 1
             and struct.unpack_from('<H', obs, 9)[0] < 100
             and obs[11:43] == key(k['POOL']), 'observation')
-    ppm = share_rate(rows['CREATOR_SHARE'], cfg, k)
-    result = dict(pool=k['POOL'], amm=k['AMM'], creator=k['INITIALIZER'], tradePpm=u64(cfg, 12),
-                  creatorPpm=u64(cfg, 108), creatorMode='BothToken', creatorSharePda=k['CREATOR_SHARE'],
-                  creatorShareOverride=rows['CREATOR_SHARE'] is not None, creatorProtocolPpm=ppm,
+    result = dict(pool=k['POOL'], amm=k['AMM'], creator=k['INITIALIZER'], tradePpm=trade_rate,
+                  creatorPpm=creator_rate, protocolPpm=protocol_rate, fundPpm=fund_rate, creatorMode='BothToken',
                   openTime=u64(pool, 373), swapEnabled=not (pool[329] & 4) and now >= u64(pool, 373),
                   lpUnits=u64(pool, 333))
+    if collections:
+        ppm = share_rate(rows['CREATOR_SHARE'], cfg, k)
+        result.update(creatorSharePda=k['CREATOR_SHARE'], creatorShareOverride=rows['CREATOR_SHARE'] is not None,
+                      creatorProtocolPpm=ppm)
     for label, offset, bps in [('WSOL', 0, 0), ('HTFP', 8, 800)]:
         protocol, fund, creator = (u64(pool, at+offset) for at in (341, 357, 397))
         effective = tokens['VAULT_'+label]['spendable'] - protocol - fund - creator
         require(effective > 0, label+' effective reserve')
-        result[label] = dict(effective=effective, protocol=protocol, fund=fund, creator=creator,
-                             creatorClaim=creator_quote(creator, ppm, bps))
+        result[label] = dict(effective=effective, protocol=protocol, fund=fund, creator=creator)
+        if collections:
+            result[label]['creatorClaim'] = creator_quote(creator, ppm, bps)
     return result
 
 
-def verify(snapshot):
+def verify(snapshot, *, for_tax=False):
     k = check.addresses()
     require(snapshot['genesis'] == check.GENESIS and snapshot['roles'] == k, 'cluster or role mismatch')
     accounts = snapshot['accounts']
-    rows = {name: accounts[address] for name, address in k.items()}
+    rows = {name: accounts.get(address) if for_tax else accounts[address] for name, address in k.items()}
+    have_pool = not for_tax or bool(rows['POOL'])
     for n, digest in json.loads((check.HERE/'e1216.json').read_text())['withoutBalance'].items():
-        require(rows[n] and check.fingerprint(k[n], rows[n], False) == digest, 'dependency changed '+n)
-    images = {n: program_image(accounts, k[n], k[n+'_DATA']) for n in ('PROGRAM', 'AMM', 'TOKEN2022', 'LEGACY_TOKEN')}
-    require(images['PROGRAM'] == dict(slot=UPGRADE_SLOT, authority=k['deployment-payer'], size=224272,
-                                      sha256=PROGRAM_SHA), 'unreviewed HTFP deployment')
+        if (for_tax and n == 'ATA') or (not have_pool and n in ('AMM', 'AMM_DATA')):
+            continue
+        require(rows[n] and check.fingerprint(k[n], rows[n], False) == digest,
+                'review dependency provenance for '+n)
+    images = {'PROGRAM': trusted_program(accounts, k)}
+    for n in ('TOKEN2022', 'LEGACY_TOKEN', 'AMM'):
+        if n != 'AMM' or have_pool:
+            images[n] = program_image(accounts, k[n], k[n+'_DATA'])
     read(rows['SYSTEM'], 'NativeLoader1111111111111111111111111111111', executable=True)
     slot, _, epoch, _, now = struct.unpack('<QqQQq', read(rows['CLOCK'], SYSVAR, 40))
     mint = mint_fields(read(rows['MINT'], k['TOKEN2022'], 459), k)
-    require(slot == snapshot['contextSlot'] and slot >= MIN_SLOT and epoch >= mint['activationEpoch'], 'Clock')
+    require(slot == snapshot['contextSlot'] and slot >= max(MIN_SLOT, UPGRADE_SLOT)
+            and epoch >= mint['activationEpoch'], 'Clock')
     wallets = {}
-    for n in ('source', 'INITIALIZER', 'deployment-payer', 'RESERVE'):
+    for n in (('RESERVE',) if for_tax else ('source', 'INITIALIZER', 'deployment-payer', 'RESERVE')):
         read(rows[n], k['SYSTEM'], 0)
         wallets[n] = rows[n]['lamports']
     for n in ('TAX_AUTHORITY', 'SETTLE_AUTHORITY'):
@@ -207,18 +248,18 @@ def verify(snapshot):
     inv = read(rows['INVENTORY'], k['PROGRAM'], 20)
     require(inv[:12] == b'HTFPINV1\x01\0\xfe\0', 'inventory guard')
     booked = u64(inv, 12)
-    tokens = {}
-    for n, owner in [('CUSTODY', 'TAX_AUTHORITY'), ('VAULT_HTFP', 'AMM_AUTHORITY'),
-                     ('GENESIS_HOLDING', 'INITIALIZER')]:
-        tokens[n] = token(rows[n], k, 'MINT', k[owner])
-    for n, owner in [('VAULT_WSOL', 'AMM_AUTHORITY'), ('WSOL_ATA', 'INITIALIZER')]:
-        tokens[n] = token(rows[n], k, 'WSOL_MINT', k[owner])
+    tokens = market_tokens(rows, k) if have_pool else {}
+    tokens['CUSTODY'] = token(rows['CUSTODY'], k, 'MINT', k['TAX_AUTHORITY'])
+    custody = tokens['CUSTODY']['spendable']
+    require(booked <= custody <= mint['supply'], 'booked inventory exceeds custody or supply')
+    pool = market(rows, k, tokens, now, collections=not for_tax) if have_pool else None
+    if for_tax:
+        return dict(slot=slot, epoch=epoch, images=images, market=pool, mintState=mint)
+    tokens['GENESIS_HOLDING'] = token(rows['GENESIS_HOLDING'], k, 'MINT', k['INITIALIZER'])
+    tokens['WSOL_ATA'] = token(rows['WSOL_ATA'], k, 'WSOL_MINT', k['INITIALIZER'])
     for n in ('participant-one', 'participant-two', 'marketing', 'team'):
         if rows[n+'-ata']:
             tokens[n+'-ata'] = token(rows[n+'-ata'], k, 'MINT', k[n])
-    custody = tokens['CUSTODY']['spendable']
-    require(booked <= custody <= mint['supply'], 'booked inventory exceeds custody or supply')
-    pool = market(rows, k, tokens, now)
     lp_mint = read(rows['LP_MINT'], k['LEGACY_TOKEN'], 82)
     require(lp_mint[:36] == struct.pack('<I', 1) + key(k['AMM_AUTHORITY']) and
             lp_mint[44:] == bytes([9, 1]) + bytes(36), 'LP mint')

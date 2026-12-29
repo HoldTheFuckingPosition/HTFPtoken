@@ -11,6 +11,7 @@ from tools.devnet_readback import current as c
 K = c.check.addresses()
 U64 = struct.Struct('<Q')
 CREATOR = c.key(K['INITIALIZER'])
+VAULTS = {'VAULT_WSOL': dict(spendable=400083933), 'VAULT_HTFP': dict(spendable=3499270830304461763)}
 
 
 def row(data, owner=None, funds=1):
@@ -54,6 +55,13 @@ class CurrentTests(unittest.TestCase):
             extras = [str(c.pda(K['PROGRAM'], bytes([i]))[0]) for i in range(45)]
             snapshot = c.capture(extra_addresses=extras+extras)
             self.assertTrue(set(extras).issubset(snapshot['accounts']))
+            tax = c.capture(for_tax=True)['accounts']
+            for name in ('INITIALIZER', 'CREATOR_SHARE', 'source', 'LP_ATA', 'WSOL_ATA', 'deployment-payer'):
+                self.assertNotIn(K[name], tax)
+            self.assertNotIn(c.LOCKER, tax)
+            for name in ('AMM', 'AMM_CONFIG', 'GENESIS_HOLDING', 'VAULT_HTFP', 'PROGRAM_DATA'):
+                self.assertIn(K[name], tax)
+            self.assertIn(c.auxiliary(K)['creatorHTFP'], tax)
             with self.assertRaisesRegex(ValueError, 'too many'):
                 c.capture(extra_addresses=[str(c.pda(K['PROGRAM'], bytes([i]))[0]) for i in range(101)])
 
@@ -79,20 +87,60 @@ class CurrentTests(unittest.TestCase):
                 c.mint_fields(bad, K)
 
     def test_creator_math_and_liabilities(self):
-        tokens = {'VAULT_WSOL': dict(spendable=400083933), 'VAULT_HTFP': dict(spendable=3499270830304461763)}
-        market = c.market(pool_rows(), K, tokens, 1)
+        market = c.market(pool_rows(), K, VAULTS, 1)
         self.assertEqual((market['WSOL']['effective'], market['HTFP']['effective']), (400083643, 3499270420711969746))
         self.assertEqual(market['WSOL']['creatorClaim']['net'], 250)
         self.assertEqual(market['HTFP']['creatorClaim'],
                          dict(gross=353096975877, protocol=0, withheld=28247758071, net=324849217806))
-        for name, at in [('AMM_CONFIG', 9), ('AMM_CONFIG', 108), ('AMM_CONFIG', 116), ('POOL', 40),
-                         ('POOL', 72), ('POOL', 389), ('OBSERVATION', 9), ('OBSERVATION', 11)]:
+        for name, at in [('AMM_CONFIG', 0), ('AMM_CONFIG', 8), ('AMM_CONFIG', 9), ('AMM_CONFIG', 10),
+                         ('AMM_CONFIG', 15), ('AMM_CONFIG', 23), ('AMM_CONFIG', 31), ('AMM_CONFIG', 111),
+                         ('AMM_CONFIG', 119), ('POOL', 40), ('POOL', 72), ('POOL', 232), ('POOL', 389),
+                         ('POOL', 390), ('OBSERVATION', 9), ('OBSERVATION', 11)]:
             rows = pool_rows()
             data = bytearray(c.raw(rows[name]))
             data[at] ^= 255
             rows[name] = row(data)
             with self.assertRaises(ValueError):
-                c.market(rows, K, tokens, 1)
+                c.market(rows, K, VAULTS, 1)
+        for name in ('POOL', 'OBSERVATION', 'AMM_CONFIG'):
+            rows = pool_rows()
+            rows[name]['owner'] = K['SYSTEM']
+            with self.assertRaises(ValueError):
+                c.market(rows, K, VAULTS, 1)
+        with self.assertRaises(ValueError):
+            c.market(pool_rows(), dict(K, AMM_CONFIG=K['POOL']), VAULTS, 1)
+
+    def test_collection_fields_and_history_do_not_price_the_swap(self):
+        rows = pool_rows()
+        swap = c.market(rows, K, VAULTS, 1, collections=False)
+        cfg = bytearray(c.raw(rows['AMM_CONFIG']))
+        cfg[9] = 0
+        cfg[36:108] = bytes([255])*72
+        U64.pack_into(cfg, 116, 50_000)
+        cfg[124:] = bytes([199])*112
+        rows['AMM_CONFIG'] = row(cfg)
+        for role, at in (('POOL', 381), ('OBSERVATION', 43)):
+            data = bytearray(c.raw(rows[role]))
+            U64.pack_into(data, at, 99)
+            rows[role] = row(data)
+        self.assertEqual(c.market(rows, K, VAULTS, 1, collections=False), swap)
+        self.assertEqual(c.market(rows, K, VAULTS, 1)['creatorProtocolPpm'], 50_000)
+        for t, f in [(2600, 100000), (0, 40000), (949500, 30000)]:
+            U64.pack_into(cfg, 12, t)
+            U64.pack_into(cfg, 28, f)
+            rows['AMM_CONFIG'] = row(cfg)
+            market = c.market(rows, K, VAULTS, 1)
+            self.assertEqual((market['tradePpm'], market['fundPpm']), (t, f))
+
+    def test_artifact_provenance(self):
+        image = dict(slot=c.UPGRADE_SLOT, authority=K['deployment-payer'],
+                     size=c.PROGRAM_SIZE, sha256=c.PROGRAM_SHA)
+        with patch.object(c, 'program_image', return_value=image):
+            self.assertEqual(c.trusted_program({}, K), image)
+        for field in image:
+            with patch.object(c, 'program_image', return_value=dict(image, **{field: None})):
+                with self.assertRaisesRegex(ValueError, 'provenance'):
+                    c.trusted_program({}, K)
 
     def test_creator_override(self):
         config = c.key(K['AMM_CONFIG'])
@@ -100,6 +148,11 @@ class CurrentTests(unittest.TestCase):
         share = (sha256(b'account:CreatorFeeShare').digest()[:8] + bytes([bump]) +
                  CREATOR + config + U64.pack(200000) + bytes(64))
         self.assertEqual(c.share_rate(row(share), bytes(236), K), 200000)
+        rows = pool_rows()
+        swap = c.market(rows, K, VAULTS, 1, collections=False)
+        rows['CREATOR_SHARE'] = row(share)
+        self.assertEqual(c.market(rows, K, VAULTS, 1, collections=False), swap)
+        self.assertEqual(c.market(rows, K, VAULTS, 1)['creatorProtocolPpm'], 200000)
         self.assertEqual(c.creator_quote(99, 200000, 800), dict(gross=99, protocol=19, withheld=7, net=73))
         with self.assertRaises(ValueError):
             c.share_rate(row(share, K['SYSTEM']), bytes(236), K)

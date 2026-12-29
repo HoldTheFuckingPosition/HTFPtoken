@@ -1,0 +1,66 @@
+{
+  "schema": "HTFP_RELEASE_V1",
+  "mode": "SYNTHETIC_OFFLINE",
+  "program": "CseQKCWvi4EA2o3oa11Age4p4xKWSLuzjWCzitASrPJu",
+  "reserve": "33S4fefxDJ9Bz6KmHns37uvwcWSPQnsEyopAZ6YtJpdo",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "mint": "DYgk2aQTyhdPuoArx8Tpq8HSh9HpKoUxre61Q5Fxm1CY",
+  "founder": "A3ByTnSvPJdBjTiNFBjMuEpziHfo1bCDyUJ8D775CFgg",
+  "team": "2Y9vpksQYwxftczgsfuoTfyPXgMLcvLdf3etXTSL7o7w",
+  "marketing": "FozK4cS3ReLY3h4cfdWaZZ8MjHCa4VaWFo1yGi61sijW",
+  "fee_key": "7281KGhFbmbL38SeJ7r8nLTcPmJ7uwjrB6MNGBcWBi3Q",
+  "metadata": {
+    "name": "Hold The Fucking Position",
+    "symbol": "HTFP",
+    "uri": "https://example.invalid/htfp-release.json",
+    "content_utf8": "{\"name\":\"Hold The Fucking Position\",\"symbol\":\"HTFP\",\"description\":\"Synthetic offline HTFP release fixture\"}",
+    "content_sha256": "5595b2640f6e019ddf30ba067c7d708d15a0a3613dc379145249cd24b8b95b9d"
+  },
+  "scheduling_epoch": "4",
+  "activation_epoch": "6",
+  "open_time": "195",
+  "capture_slot": "538213301",
+  "cpmm": "DRaycpLY18LhpbydsBWbVJtxpNv9oXPgjRSfpF2bWpYb",
+  "locker": "DRay25Usp3YJAi7beckgpGUC7mGJ2cR1AVPxhYfwVCUX",
+  "create_fee_receiver": "3oE58BKVt8KuYkGxx8zBojugnymWmBiyafWgMrnb6eYy",
+  "config": "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy",
+  "config_hex": "daf42168cbcb2b6ffd000000c409000000000000c0d4010000000000409c00000000000080d1f00800000000b898969138dbf303ab03a76004d70460aa699920e4319df67b6c58238e6027acb898969138dbf303ab03a76004d70460aa699920e4319df67b6c58238e6027acf401000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "fee_mode": "BothToken",
+  "images": {
+    "AMM": {
+      "sha256": "30a9273dda17d7b3513889af1dab1185d9facc4756a6edf36c42f30ba228d8d1",
+      "size": "1766640"
+    },
+    "TOKEN2022": {
+      "sha256": "b781b71d230a9910de4d3c103e72608f597fc73c83ee207242ac82b708382a6a",
+      "size": "711008"
+    },
+    "LEGACY_TOKEN": {
+      "sha256": "8190d3f7ceb6cb7a7a8d8924bff89f9f611e15ce1f806f2b6237f3311a98f697",
+      "size": "108600"
+    },
+    "LOCKER": {
+      "sha256": "10ddd2110bd4c635952390703d654af755f0182069282bce421634d47ed97745",
+      "size": "543368"
+    }
+  },
+  "ata_sha256": "6804554e69fd3a58caa191dc4a58f4c67223d30ca28ab8987f39fc18d2f7374d",
+  "runtime_sha256": "7e0ab43fb1238baa66def491990c5d480b6f3a764a43e9e1759ed3cbce0d3c9a",
+  "funding": {
+    "pool_lamports": "400000000",
+    "reserve_lamports": "100000000",
+    "participants": [
+      {
+        "wallet": "uqJK84TR1ra2xaJk2PzcoMuAReczDVjNf47VfJa3AY1",
+        "lamports": "200000000",
+        "raw": "2200000000000000000"
+      },
+      {
+        "wallet": "E742Wc4piisSQp3hWwpnJA79iUt1rf2T2fnLjou19Np4",
+        "lamports": "300000000",
+        "raw": "3300000000000000000"
+      }
+    ]
+  },
+  "evidence": {}
+}

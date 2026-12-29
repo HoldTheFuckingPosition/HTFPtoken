@@ -1,5 +1,14 @@
 # HTFP production launch manifest
 
+The [typed build gate](../tools/htfp_launch_manifest/README.md#typed-release-build)
+separates the reproducible synthetic input from production. The
+[offline release bank](../tests/release/README.md) exercises the actual
+processor, pre-opening lock and settlement. A real release still needs
+authenticated inputs, the landed opening proof and independent review.
+The 2500/500 requirement applies at launch. Later sales use
+[authenticated current rates](HTFP-V2-RAYDIUM.md) without a separate
+HTFP fee ceiling.
+
 **Review state: incomplete.** This manifest records approved requirements and published evidence. The release artifact, launch transactions and chain-specific inputs remain unresolved.
 
 **Launch policy `HTFP_LAUNCH_D48_V1`** applies to production dossiers. Declare this as `policy_version` alongside the `HTFP_LAUNCH_DOSSIER_V1` schema. D48 supersedes the shared control under historical D14. The [example](../tools/htfp_launch_manifest/EXAMPLE.json) remains incomplete. Checker exit 0 establishes documentary consistency only.

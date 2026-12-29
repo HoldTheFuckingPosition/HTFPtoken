@@ -1,6 +1,6 @@
 # Devnet V2 current account reader
 
-Run from the repository root with Python 3.12 and solders 0.26.0. Default
+Run from the repository root with Python 3.12 and solders 0.29.0. Default
 mode reads the public Solana Devnet endpoint at finalized commitment.
 The command has no signer, transaction sender or alternative cluster option.
 
@@ -17,12 +17,21 @@ includes that PDA and all other addresses in **one bank**. A sequence change
 requires a new capture. Offline mode checks the bytes supplied by the caller.
 It cannot attest to their origin or freshness. Keep raw captures outside Git.
 
-The [finalized upgrade](../../docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution)
-is the executable anchor. The reader verifies genesis, the release addresses
+The [reader](current.py) pins the reviewed HTFP deployment slot, size,
+SHA-256 and authority. It verifies genesis, the release addresses
 and PDA derivations, HTFP program and authority, pinned dependencies, mint
 rights and schedule, custody, idle Volume, accounting, authorized pool and
-its vaults. Any dependency drift needs review. The separate historical
-`check.py` intentionally pins the earlier E1216 pre-upgrade state.
+its vaults. An executable change requires provenance review. For historical
+captures use the reader at the [prior release](https://github.com/HoldTheFuckingPosition/HTFPtoken/tree/1fedf9c198b9b5dba3af06f89fa956dff20152de).
+The historical `check.py` pins the earlier E1216 state.
+
+For the established market, verify the AmmConfig owner, type, supported
+size, PDA, index and bump. Current trade, creator, protocol and fund rates
+are read from that account. Creation settings, recipient rotation,
+collection splits and observation timing do not determine swap proceeds.
+The [tax operator](../tax_bot/README.md#plan-directly-from-solana-rpc)
+uses a narrower read without requiring founder wallets or LP and collection
+accounts. Use this full reader for the separate collection and lock checks.
 
 Amounts use raw units (seven decimals for HTFP, lamports for SOL and wSOL).
 The effective reserves subtract each side's protocol, fund and creator

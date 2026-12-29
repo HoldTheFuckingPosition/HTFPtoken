@@ -36,7 +36,7 @@ def live(sources):
         extra = set(sorted(unknown, key=lambda a: (-positive[a], a))[:45-len(explicit)])
         scan.update(scope='mint index and bound roles', discovery_slot=slot,
                     truncated=len(unknown)-len(extra), excluded=skipped)
-    return current.capture(slot, explicit | extra), scan
+    return current.capture(slot, explicit | extra, for_tax=True), scan
 
 
 def store(path, payload):
@@ -69,7 +69,7 @@ def local(snapshot, anchor, policy, args):
             require(state['payer'] not in snapshot['accounts'], 'not a disposable local operator')
             local_rows = state['rows']
             seq = inventory(local_rows)['sequence']
-            current.verify(dict(snapshot, accounts={temporary(seq): None, **local_rows}))
+            current.verify(dict(snapshot, accounts={temporary(seq): None, **local_rows}), for_tax=True)
             require(local_rows[state['payer']]['lamports'] + state['spent'] == state['funding'],
                     'operator ledger differs')
         else:
@@ -113,7 +113,7 @@ def main():
         snapshot, scan = json.loads(content), dict(scope='supplied accounts only')
     else:
         snapshot, scan = live(args.source)
-    report = current.verify(snapshot)
+    report = current.verify(snapshot, for_tax=True)
     emit(slot=report['slot'], discovery=scan, mode='isolated' if args.local else 'read-only')
     if args.local:
         local(snapshot, check.sha(content), policy, args)
