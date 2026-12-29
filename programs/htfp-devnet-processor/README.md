@@ -1,12 +1,13 @@
 # HTFP Devnet processor
 
-## Candidate bindings · 2026-12-28
+## Processor bindings · 2026-12-29
 
 The default build denies profile admission. Each row selects one genesis
-and one market. The D48 bindings both use BothToken and Volume V2.
+and one market. D48 profiles use BothToken and Volume V2. The table shows launch rates. Each sale prices the current authenticated market.
 
 | Target and Cargo feature | Mint and genesis → activation | CPMM pool and trade/creator ppm |
 | --- | --- | --- |
+| [Typed release](../../tools/htfp_launch_manifest/README.md#typed-release-build), `release-profile` | Validated signer mint, E → E+2 | Derived pool, 2,500/500 at launch. Checked-in inputs are synthetic only. |
 | Isolated Devnet V2, `production-volume-policy` | `CEBdMYWyxAQDA7DsntZbqunriZW2TarGyLL4rnZvYYah` E1216 → E1218 | `9DVKa2Sd8kSrhaVLwzXowgQ5JNAeooxcDrqS8XqV8Zuf` 2,500/2,500 |
 | Local D48 fixture only, `local-test-market` | `7kmK5pDzV99ZrJjJhokmdA6VWYAyouNSLqxi5SViMqRp` E1208 → E1210 | `2A4LexAC1cwFbkyhPfpBGgfwPbeW4Ktx9N1h2qsRqko4` 2,500/500 |
 | Historical Devnet V1 policy, `devnet-tax-processor` | `7kmK5pDzV99ZrJjJhokmdA6VWYAyouNSLqxi5SViMqRp` E1208 → E1210 | `CHAETgvJoVDMmVY9Urzzhh8CuJxm7Z14QsKdindepPUN` 2,500/2,500 with Volume V1 |
@@ -63,7 +64,8 @@ sha256sum "$CARGO_TARGET_DIR/htfp-v2-devnet.so"
 
 Use the [V2 qualification report](../../docs/HTFP-V2-QUALIFICATION.md)
 to check Devnet loader compatibility and the exact binary digest.
-The offline 2,500/500 test uses the historical `sbpf-solana-solana` target for
+The [typed offline release](../../tools/htfp_launch_manifest/README.md#typed-release-build) uses the same sbpfv3 target as Devnet V2.
+The older local 2,500/500 fixture uses the historical `sbpf-solana-solana` target for
 comparison with PR #1. Follow the [local D48 commands](../../tests/production_volume/README.md).
 Never use its binary on Devnet. Historical V2 checksums and commands belong
 to the [original revisions](../../docs/HTFP-SOURCE-HISTORY.md).

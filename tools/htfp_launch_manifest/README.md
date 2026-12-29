@@ -31,7 +31,94 @@ python3 -B -m unittest discover -s tests -p test_launch_manifest_policy.py -v
 The report's `policy_sources` pins the public D48 manifest by revision, path and SHA-256. The older specification and decision hashes remain under `archived_policy_sources` for provenance.
 The historical M6B campaign is retained separately.
 
+## Typed release build
+
+The [release gate](release.py) accepts strict `HTFP_RELEASE_V1` data.
+The [offline example](LOCAL_RELEASE.json) is a pinned synthetic input. Its
+D33 program derives the intended reserve with `sol-vault`. The mint is a
+disposable signer and the distributor holds the founder's Token-2022 ATA.
+The production profile binds the sealed inline metadata, its exact linked
+content digest, the fee schedule and the opening time. It keeps the
+withholding PDA. The two older seeded pilot profiles keep their original
+genesis and processing commitments.
+
+Use Python 3.12 with solders 0.29.0, pinned Anza platform-tools v1.54 and
+the cached locked dependencies. Run from the repository root with the
+platform Rust and LLVM tools on PATH. Cargo regenerates the data before
+compilation, verifies byte equality and compiles only the checked records.
+The JSON and binary paths must be absolute. No external Rust is evaluated.
+
+```sh
+out=$(mktemp -d)
+unset HTFP_PRODUCTION_POLICY_PROFILE HTFP_RELEASE_REVIEWED_SHA256
+export HTFP_RELEASE_INPUT="$PWD/tools/htfp_launch_manifest/LOCAL_RELEASE.json"
+export HTFP_RELEASE_BINDINGS="$out/release.bin"
+export NO_DNA=1 CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0
+python3 -B -m tools.htfp_launch_manifest.release "$HTFP_RELEASE_INPUT" \
+  --output "$HTFP_RELEASE_BINDINGS" > "$out/bindings.json"
+python3 -B -m unittest tools.htfp_launch_manifest.test_release -v
+for build in first second; do
+  export CARGO_TARGET_DIR="$out/$build"
+  cargo build --offline --locked --jobs 1 --no-default-features \
+    --features release-profile --manifest-path programs/htfp-devnet-processor/Cargo.toml \
+    --release --target sbpfv3-solana-solana
+  llvm-objcopy --strip-all "$CARGO_TARGET_DIR/sbpfv3-solana-solana/release/htfp_devnet_processor.so" "$out/$build.so"
+done
+cmp "$out/first.so" "$out/second.so"
+sha256sum "$out/"*.so
+```
+
+The [signed bank test](../../tests/release/production_bank.py) runs the actual
+offline ELF using the matching retained Devnet account capture at slot
+538213301 and synthetic roles. Its copied CPMM config substitutes 500 ppm
+for the original 2500 ppm creator rate. The pool starts with 350 billion
+spendable HTFP and 400 million wSOL lamports. The local E4 schedule, E6
+activation and opening second 195 apply only to this fixture. The test
+includes a pre-opening lock, fee claims, later rate changes, settlement and
+redemption. With `snapshot` set to the external capture, run
+
+```sh
+python3 -B tests/release/production_bank.py --snapshot "$snapshot" \
+  --elf "$out/first.so" --bindings "$out/bindings.json" \
+  --sha256 "$(sha256sum "$out/second.so" | cut -d' ' -f1)"
+```
+
+### Scope of the gate
+
+* The binary has a 559-byte genesis record, a 1282-byte processing record
+  and its 32-byte SHA-256. The genesis hash enters the processing record.
+  Each record binds the exact input file. Config and Volume store the
+  respective commitments. Recompute the records when any binding changes.
+* The synthetic build accepts only the pinned bytes. A production build
+  requires `mode` set to `PRODUCTION`, independently verified official
+  program and market identities, fresh typed values, and an independently
+  reviewed exact input hash. Supply that same digest with
+  `--reviewed-sha256` and `HTFP_RELEASE_REVIEWED_SHA256`. The `evidence`
+  object must contain SHA-256 references for network, dependencies, wallets,
+  ledger, rounding, metadata, opening, authority_plan and independent_review.
+  These references identify external review records. The gate cannot verify
+  the truth of a wallet claim or guarantee persistent hosting.
+* Monetary fields use canonical unsigned decimal strings. The manual ledger
+  must conserve the 55% participant tranche and gross SOL contributions.
+  The gate checks adjacent integer shares and 80/20 totals. The final
+  rounding decision and actual recipients remain open. The project keeps
+  35% for the pool, 5% for Team and 5% for separate marketing.
+* Before funding, recheck the landed schedule with `--opening FILE` and
+  `--check "$HTFP_RELEASE_BINDINGS"` on the same release input. Supply an
+  [opening dossier](OPENING.md) including the proposed time, funding
+  observation and SHA-256 of the concatenated CPMM, pool and mint public
+  key bytes in that order. The bound, genesis, mint, actual scheduling
+  epoch, E+2 activation and selected opening time must agree. Require a
+  zero-rate witness in each relevant transaction and stop on a missed
+  window. Include InitializeProcessing after CPMM initialization in the same
+  transaction so a failed admission also rolls back the deposit.
+  Real timing margin, deployment, independent review and authority removal
+  remain separate gates. The offline result conveys no launch approval.
+
 ## Local launch rehearsal
+
+This older arithmetic and CPMM exercise omits HTFP. For the processor,
+see the [typed release build](#typed-release-build) above.
 
 Use Python 3.12 and the existing solders 0.26.0 Linux environment. The
 [bank tests](test_rehearsal.py) use the bundled SPL runtime. The full
@@ -61,15 +148,14 @@ calculated from decoded vault balances and liabilities.
 The D33 program ID is a design input for derivation only. No HTFP program
 is installed by this rehearsal. The production-intent market uses 2500/500
 ppm BothToken. The Devnet image binds 2500/2500, E1216/E1218, specific
-names, an empty URI and a mutable initializer at bootstrap. Both existing
+names, an empty URI and a mutable initializer at bootstrap. Both historical
 profiles require the initializer's seeded addresses `htfp-devnet1-mint-v1`
 and `htfp-devnet1-holding-v1`. The rehearsal checks both derivations and
 keeps its disposable mint signer and associated holding account separate. Final production identities,
 metadata content and permanence, actual epoch anchors, timing margin,
 program authority removal and independent review remain open.
 
-LP issuance in the closed interval establishes an opportunity to lock.
-Pre-opening Locker acceptance remains unverified. It requires a matching
-Locker and CPMM pair, a lock of the full issued LP before opening, and
-verified escrow and Fee Key ownership at that point. A lock on an
-already-open pool cannot prove this ordering.
+This older exercise stops at LP issuance for the lock check. The separate
+signed bank test covers pre-opening escrow and Fee Key ownership using
+the official Devnet pair. Production acceptance still requires verification
+against the final release tuple.

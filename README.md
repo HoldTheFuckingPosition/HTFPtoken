@@ -8,8 +8,9 @@ The original isolated Devnet V2 baseline is [PR #2 at `85520a5`](https://github.
 
 | Scope | Source, checks and evidence |
 | --- | --- |
+| Current V2 release | [Dynamic fee upgrade and settlement](docs/HTFP-V2-QUALIFICATION.md#dynamic-fees-on-devnet-v2) · [Direct RPC operation](tools/tax_bot/README.md#plan-directly-from-solana-rpc) · [Typed release build](tools/htfp_launch_manifest/README.md#typed-release-build) · [Offline launch test](tests/release/README.md) |
 | Devnet V2 operations | [Current readback](tools/devnet_readback/README.md) · [Finalized LP lock and claims](docs/HTFP-V2-QUALIFICATION.md#devnet-lock-and-fee-receipts) · [Read-only tax planner and local runner](tools/tax_bot/README.md) |
-| Devnet V2 upgrade | [Finalized upgrade and six functional receipts](docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution) · [Pre-upgrade readback](docs/HTFP-V2-READBACK.md) · [Raydium compatibility](docs/HTFP-V2-RAYDIUM.md) |
+| Prior Devnet V2 upgrade | [Finalized upgrade and six functional receipts](docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution) · [Pre-upgrade readback](docs/HTFP-V2-READBACK.md) · [Raydium compatibility](docs/HTFP-V2-RAYDIUM.md) |
 | Isolated Devnet V2 | [Instruction reference, tags 0–7](docs/HTFP-V2-INTERFACE.md) · [Initial installation](docs/HTFP-V2-DEVNET-INSTALLATION.md) · [E1216 launch receipts](docs/HTFP-V2-DEVNET-E1216-RECEIPTS.md) |
 | Historical Devnet V1 | [Pilot build guide at its review revision](https://github.com/HoldTheFuckingPosition/HTFPtoken/blob/2010dbd9e04651edcfbd36d4651452e4535f258b/programs/htfp-devnet-processor/README.md) · [Historical ABI proposal and profile](config/devnet-processor/) · [Finalized upgrade, fee cycle and claims coverage](evidence/devnet_processor_upgrade/README.md) |
 | Testnet token and vault | [Pilot source, activation and artifact](programs/htfp-testnet/README.md) |
@@ -19,7 +20,7 @@ The original isolated Devnet V2 baseline is [PR #2 at `85520a5`](https://github.
 
 **Testnet token/vault pilot.** The pilot supports initialization, tax recovery and holder redemption. The 8% fee activated at epoch 1086 and was observed active at epoch 1091. The recorded pilot transactions exercised the 0% launch phase. `Process` is unavailable in this deployment.
 
-**Isolated Devnet V2.** The 24 November 2026 receipts confirm an initialized mint, reserve, Volume V2 and funded official pool. This instance uses D48 with the Devnet-only 2,500/2,500 ppm fee tier. The installation and admission notes predate the funding receipts. The [in-place upgrade and full functional cycle](docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution) finalized on 28 December 2026.
+**Isolated Devnet V2.** The 24 November 2026 receipts confirm an initialized mint, reserve, Volume V2 and funded official pool. This instance launched with the Devnet-only 2,500/2,500 ppm fee tier. D48 limits the gross sale to 1% of the current effective HTFP reserve per operation. Each sale uses live rates from the authenticated pool. HTFP sets no extra Raydium fee ceiling. A high fee can leave only a small positive SOL credit. The installation and admission notes predate the funding receipts. The [in-place upgrade and full functional cycle](docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution) finalized on 28 December 2026.
 
 **Historical Devnet V1 processor pilot.** The corrected processor upgrade and a subsequent `Recover → Process → Finalize` cycle finalized on 19 November 2026 under the experimental 2,500 ppm trade and 2,500 ppm BothToken creator profile. The separate creator claim also finalized. A capped Fee Key claim was simulated unsigned on Devnet. A finalized Fee Key claim remains open. The production target is 2,500 ppm trade and 500 ppm BothToken creator fees. [Devnet release and validation](evidence/devnet_processor_upgrade/README.md)
 

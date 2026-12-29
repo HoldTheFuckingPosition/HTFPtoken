@@ -1,78 +1,80 @@
-# HTFP V2 swap compatibility review · 2026-12-28
+# HTFP V2 conversion and Raydium compatibility
 
-## Scope and pre-change trace
+## Launch and established markets
 
-The source of the isolated deployment is PR 2 (85520a5c), descended from
-PR 1 (ac9980a1). The November 24 E1216 receipts supersede the pre-mint
-installation summary. D48 supersedes the earlier D14 bucket for V2 only.
-The signed-off production-intent rate is 2,500/500 ppm, Devnet V2 uses
-2,500/2,500 ppm. Neither is a production deployment. Historical V1 artifacts
-must be reproduced from their original revision.
+The immutable Config and Volume commitments identify the launch. The typed
+[release gate](../tools/htfp_launch_manifest/README.md#typed-release-build)
+requires a 2500/500 ppm BothToken pool. Its release-only InitializeProcessing
+checks the funded pool, exact opening time, zero-fee window, rates, owners
+and initial vault balances. Devnet V2 retains its original E1216 → E1218
+genesis and 2500/2500 ppm commitment. It needs no initialization or migration.
 
-* The program dispatch verifies its genesis commitment and
-  verify_binding_data authenticates the 1,282-byte release preimage, 25
-  ordered identities, rate tuple, snapshot digest and D48 policy. volume
-  authenticates the PDA, owner, 89-byte layout, header, reserved bytes and
-  original commitment at 11..43. This commitment identifies the historical
-  market and release inputs. It does not encode the processor's implementation.
-  Keep both original commitments. No migration or initializer is needed.
-* Process requires 22 distinct roles. Config and Inventory authenticate the
-  program's bookkeeping. The inventory guard and instructions sysvar bind
-  the sequence-based temporary account and terminal top-level Finalize.
-  Finalize validates the nonce, clears the guard and returns Volume to idle.
-  Multiple calls re-read balances. An error anywhere rolls back all legs
-  apart from the transaction fee.
-* The System payer advances only the temporary rent gap. The canonical
-  tax PDA authorizes the checked burn and is the only HTFP signer passed
-  to the pinned CPMM. Its writable CPI accounts are pool, observation, tax
-  custody, temporary wSOL and the two vaults. Mints, AmmConfig, token
-  programs and AMM authority are read-only there. The reserve, payer,
-  settlement signer, HTFP records and LP position are outside that CPI.
-  The settle PDA authorizes the legacy close to the reserve. Only the
-  reserve PDA returns the rent advance and restores any prefunding.
-  No CPI return-data value is used.
-* effective subtracts both sides' protocol, fund and creator liabilities
-  from recorded token balances. quote uses these values, gross sale, Clock
-  epoch and pinned rates. Neither rolling prices nor creation settings
-  enter D48, the quote or redemption. Burn and sale must match fresh mint,
-  custody, vault and withheld balances. Check native backing, close, refund
-  and restored prefunding before advancing sequence and subtracting Q.
-  A current execution-bank quote offers no pre-signature price guarantee.
-* Previously pool_validate checked a complete configuration digest twice,
-  followed by a third full comparison, an exact epoch write and a byte
-  prediction of the observation ring, including its 15-second interval.
-  These can reject financially identical settlements.
+Once initialized, Process reads **current** rates for every operation. No
+additional HTFP percentage ceiling applies. A very high valid rate may leave
+only a few lamports of SOL. An exact settlement can still be a poor trade.
+The [operator](../tools/tax_bot/README.md#plan-directly-from-solana-rpc)
+can wait. Someone must submit a transaction and a compatible, open CPMM must
+execute it. HTFP uses no Raydium website, REST API, indexer or quote service.
 
-## Compatibility rule for V2
+## Account validation and arithmetic
 
-The [upstream layout](https://github.com/raydium-io/raydium-cp-swap/tree/3d69122790e97cd6aff24e8ba95940793773f58c/programs/cp-swap/src)
-is identical under programs/cp-swap/src at 4de13496fb3d80a69265cc9765f497f13a877908.
-See states/config.rs, pool.rs and oracle.rs, instructions/admin/update_config.rs
-(parameters 5 and 6) and instructions/swap_base_input.rs. This source comparison
-does not establish the build provenance of an external program.
+* Authenticate the pinned executable and 236-byte AmmConfig key, program
+  owner, discriminator, bool layout, index and canonical PDA bump. The PDA
+  seed uses the big-endian index decoded from a little-endian u16. The
+  original configuration hash stays in the commitment. A digest over the
+  actual bytes checks for mutation **within** the CPI only. Across calls,
+  creation price, creation switch, fee recipients, collection splits and
+  unused padding do not price a sale. CreatorFeeShare is a separate
+  [collection override](https://docs.raydium.io/products/cpmm/fees).
+* The pinned 637-byte pool must reference the original creator, authority,
+  config, LP mint, ordered mints, vaults, token programs and observation.
+  Check authority bump, decimals, enabled BothToken input fees, swap bit,
+  open time and activated HTFP tax. The 4075-byte observation must have
+  the correct key, owner, type, bool, bounded index and pool link. History,
+  observation cadence and the pool's recent epoch marker may advance.
+  The input to D48 and pricing excludes all six fee liabilities. Native
+  surplus outside the recorded wSOL amount cannot increase the quote.
+* For booked Q divisible by eight, burn 3Q/8 and sell F = 5Q/8 gross.
+  Require F ≤ floor(X/100) **before** withholding, where X and Y are
+  effective HTFP and wSOL. I = F − ceil(8F/100). For trade, creator,
+  protocol and fund rates t, c, p, f in ppm require t+c < 1000000 and
+  p+f ≤ 1000000. These are the [CPMM rate domains](https://github.com/raydium-io/raydium-cp-swap/blob/3d69122790e97cd6aff24e8ba95940793773f58c/programs/cp-swap/src/instructions/admin/update_config.rs#L40-L70).
+  Compute fee = ceil(I × (t+c)/1000000). The creator portion is
+  floor(fee × c/(t+c)), or zero when both are zero. The trade portion is
+  the remainder. Protocol and fund take their separately floored portions
+  of trade. With Z = I − fee, require floor(Z × Y/(X+Z)) > 0.
+* The [exact-input swap](https://docs.raydium.io/products/cpmm/instructions)
+  uses that quote as its minimum. Require the exact credit after CPI.
+  Check all six liabilities individually even when the total fee and price
+  stay unchanged. Preserve all pool bytes except the three input liability
+  deltas and internal epoch. Recheck observation structure, mint, supply,
+  custody, withheld balances, vaults, LP counter, SOL backing and rent.
+  The only HTFP signer in the swap is the tax PDA. Pool, observation,
+  custody, temporary wSOL and the two vaults are writable. The reserve,
+  rent payer, settlement signer, HTFP records and LP position stay outside.
+  No return-data amount is trusted.
+* [Process and Finalize](HTFP-V2-INTERFACE.md) form one atomic transaction.
+  The settlement PDA closes temporary wSOL to the reserve, which refunds
+  only the advance and restores any prefunding. The nonce and idle guards
+  prevent reuse. A failed operation rolls back apart from network fees.
+  An earlier finalized Recover stays booked. Recover, reserve payments,
+  TopUp and Redeem have no live swap dependency.
 
-* For the existing bound pool only, restore the historical creation switch
-  (offset 9, valid bool) and creation price (36..44, any u64) **in the hash
-  input only**. Both original 236-byte snapshots used false and 150,000,000.
-  Match CONFIG_HASH, then require the actual full config digest to remain
-  unchanged across CPI. This retains type, bump, index, trade, protocol and
-  fund rates, both fee owners, creator rate and collection share, and padding.
-  Fee-owner and collection changes affect rights. Internal trade splits affect
-  liabilities. Unknown config bytes still fail closed. Creator-specific share
-  overrides are external at collection time and absent from the swap accounts.
-* For the 637-byte pool retain exact keys, authority bump, decimals, BothToken
-  and enabled creator fees. Preserve swap permission and opening time, LP
-  supply, flags, padding and all six liabilities across settlement, except
-  the three exact input-side increases. Do not prescribe recent_epoch
-  (381..389), an internal update marker. The AMM remains able to refuse.
-* For the 4,075-byte observation account retain the pinned address, owner,
-  non-executable status, type, bool, bounded index and pool link before and
-  after. The rolling entries, timestamp, cadence and internal padding are
-  opaque. The swap writes this history after computing amounts. HTFP uses
-  no oracle, historical price or TWAP. Pool and observation native balances
-  must not change.
-* Unknown critical layouts, economic changes, failed transfers and abnormal
-  settlement must reject Process. Recover, Redeem and reserve operations
-  have no live Raydium account dependency. Any additional relaxation of fee
-  recipients, fee shares, rates, unknown layout fields or policy remains
-  OPEN and requires separate review. No bypass or privileged fallback.
+## Reproduction and limits
+
+The [curve description](https://docs.raydium.io/products/cpmm/math),
+[pinned implementation](https://github.com/raydium-io/raydium-cp-swap/blob/3d69122790e97cd6aff24e8ba95940793773f58c/programs/cp-swap/src/curve/calculator.rs#L92-L142)
+and [rounding helpers](https://github.com/raydium-io/raydium-cp-swap/blob/3d69122790e97cd6aff24e8ba95940793773f58c/programs/cp-swap/src/curve/fees.rs)
+were checked against execution of the captured Devnet image. This comparison
+does not authenticate the upstream build. Executable changes need provenance
+review. A configuration update alone does not require a new HTFP image.
+
+At the captured Devnet bank, direct CPMM and the new processor settled
+18 of 21 paired cases. The [previous revision](https://github.com/HoldTheFuckingPosition/HTFPtoken/tree/1fedf9c198b9b5dba3af06f89fa956dff20152de)
+settled four. Paused swaps and zero output failed atomically. Both rates
+zero failed in the external CPMM's split path (6006). HTFP can price that
+case without division by zero and would still require exact positive
+settlement from any compatible implementation. The captured image could
+settle a synthetic 950000 ppm total at just 269 lamports. The
+[isolated launch test](../tests/release/README.md) covers a 2500/500
+genesis and subsequent changes on the same release ELF.

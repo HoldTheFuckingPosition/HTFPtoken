@@ -1,5 +1,57 @@
 # HTFP V2 qualification and Devnet receipts
 
+## Dynamic fees on Devnet V2
+
+On 29 December 2026 UTC, the [existing program](https://explorer.solana.com/address/EhBgdnHGhqpis7RruUvfo65yYFMTwsQE2i2K7ZrL1Svt?cluster=devnet)
+was upgraded in place. The [Devnet build](../programs/htfp-devnet-processor/README.md#build-and-host-tests)
+reproduced the exact 216752 bytes after the 45-byte ProgramData header,
+SHA-256 `18a4421b688859c77e2a9407e05f67f545c3bfe91cbd01e12c412f1dba2e95a7`.
+The mint, original commitments, authorities, pool, escrow of 37416563016139
+LP units and single Fee Key were preserved. The previous records below
+describe earlier images and balances.
+
+All 251 transactions were simulated, finalized and reconciled. The table
+shows both ends of the 247 writes and every other transaction. Fees are
+in lamports.
+
+| Devnet transaction | Finalized slot | Fee |
+| --- | ---: | ---: |
+| [Create buffer](https://explorer.solana.com/tx/2FMKuGDTYWjNCaY7poZXF4T6pYVCNMFw1LbMifbrua7YLoR8ja75KZ8ZDvNfm4TKqRqVR14LEXqSs3yM16TAJSu4?cluster=devnet) | 538237520 | 5000 |
+| [First write](https://explorer.solana.com/tx/3hRWZTjo1evVMSF3qGaBbjkzApFP1UehENj9gAGGLJWKxzSX5ZrNmbVRLJuMDUwWDXix5WS8urTWTBevC3jep5Vt?cluster=devnet) | 538237528 | 10000 |
+| [Last write](https://explorer.solana.com/tx/ZashKFkTxHQhLkyTNRrfNoHCDBkVGVSbCacwy9iHFNivezX3SZNmB3XaXVp2H37soZQGf2A5efJUF9Px8ibBdwk?cluster=devnet) | 538240288 | 10000 |
+| [Upgrade](https://explorer.solana.com/tx/4ipHSZJ4QZ63ihGch8c27GCHVDNV99dyHZcrsaBiKb8r4J93ZiybMv6WM1C14aFUdsrc65nTRmv5JVWvNBAWfM4f?cluster=devnet) | 538240542 | 10000 |
+| [Recover](https://explorer.solana.com/tx/3tsDUMLgf2tXkAD4ATXhyicbyWQR9brSFm72AXTwkX38APwD8cHboh3cakaJux5z79ZsPVkaaaj8jYAKKypBe2YJ?cluster=devnet) | 538240573 | 5000 |
+| [Process and Finalize](https://explorer.solana.com/tx/2MfJaXxoCuPjGDuP29UkNkMRzpk8hfumFH3Fo1FxEu9dEqBFCp1UV6RuqY5pCbJyEAkgxanHnvXZuWAVQUGkZsau?cluster=devnet) | 538240598 | 5000 |
+
+The [external payer](https://explorer.solana.com/address/4WKQg3Sm8bvHS8DBmxoiMMi4Fev4mJU6ZLwGSTg6jDna?cluster=devnet)
+advanced 558561275 for the [buffer](https://explorer.solana.com/address/CqrMMU1eccPaUpKoFApQddcyxDSgvu5NwqG36p76b3iy?cluster=devnet).
+The loader closed it and returned 577925275 to that same payer, including
+19364000 released by the smaller ProgramData. No extension was needed.
+Temporary wSOL rent of 754475 was restored in the settlement transaction.
+Fees totaled 2495000. The payer went from 76243950877 to 76260819877.
+
+Recover booked 81994664742586 raw units from three sources on top of
+three units already booked. At 2500/2500 ppm, the next transaction burned
+30747999278469 and sold 51246665464115 gross, below the D48 limit of
+34984910941239577. The pool received 47146932226985 spendable after
+4099733237130 native withholding. Minimum, output and reserve credit
+all equaled 5365 lamports. The two verification calls cost the external
+payer 10000 lamports. The reserve moved from 100645841 to 100651206,
+including the unchanged technical basis of 650240. Volume returned idle
+at sequence 2 with five units booked in custody. The temporary account
+closed. Check the [reader](../tools/devnet_readback/README.md) for
+later state and the [read-only operator](../tools/tax_bot/README.md)
+for current rates.
+
+The separate [typed release build](../tools/htfp_launch_manifest/README.md#typed-release-build)
+produced 225632 bytes, SHA-256
+`262e4d0567caa927f73d144edffa6e089232d0710c51809418dccab610e5ae23`.
+The [isolated launch](../tests/release/README.md) exercised 51 signed
+transactions, including 20 expected refusals. It used synthetic bindings,
+a 2500/500 launch and subsequent live rate changes in one VM. Real
+network bindings, funded allocations, wallet and metadata checks, opening
+margin and independent review remain open. No production launch is approved.
+
 ## Devnet lock and fee receipts
 
 On 29 December 2026 UTC, the existing **2500/2500 ppm BothToken** pool was

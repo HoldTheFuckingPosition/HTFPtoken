@@ -1,5 +1,12 @@
 # HTFPtoken release history and corrections
 
+## 2026-12-29 · Current V2
+
+The [dynamic fee upgrade](HTFP-V2-QUALIFICATION.md#dynamic-fees-on-devnet-v2)
+followed the [LP lock and claims](HTFP-V2-QUALIFICATION.md#devnet-lock-and-fee-receipts)
+and supersedes the executable at [1fedf9c](https://github.com/HoldTheFuckingPosition/HTFPtoken/tree/1fedf9c198b9b5dba3af06f89fa956dff20152de).
+Use the reader at each historical revision for its corresponding receipts.
+
 ## 2026-12-28 · Scope of the existing receipts
 
 The [installation](HTFP-V2-DEVNET-INSTALLATION.md) at Devnet slot 525,194,904 and [opening admission](HTFP-V2-DEVNET-LAUNCH-ADMISSION.md) at 525,197,385 predate economic initialization. The [E1216 receipts of 2026-11-24](HTFP-V2-DEVNET-E1216-RECEIPTS.md) supersede their statements about absent accounts and pending funding. The mint was issued, 800 bps scheduled for E1218, economic authorities revoked, Config, Inventory, Custody, reserve, technical record and Volume V2 initialized, allocations distributed and the official pool funded at active 0% by slot 525,613,577. The recorded 0.1 SOL economic reserve excludes 650,240 technical lamports. The initial LP was then in the creator account.

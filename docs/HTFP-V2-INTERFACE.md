@@ -1,6 +1,6 @@
 # HTFP V2 instruction reference
 
-Reviewed 2026-12-28 against [dispatch and token handlers](../programs/htfp-devnet-processor/src/lib.rs), [processing](../programs/htfp-devnet-processor/src/processing.rs), [mint admission](../programs/htfp-devnet-processor/src/metadata_mint.rs) and [technical reserve](../programs/htfp-devnet-processor/src/reserve_storage.rs). Both D48 builds share this wire format. Their program, mint, market, fee and commitment bindings differ. [Release history and digests](HTFP-SOURCE-HISTORY.md) · [Candidate swap checks](HTFP-V2-RAYDIUM.md)
+Reviewed 2026-12-29 against [dispatch and token handlers](../programs/htfp-devnet-processor/src/lib.rs), [processing](../programs/htfp-devnet-processor/src/processing.rs), [mint admission](../programs/htfp-devnet-processor/src/metadata_mint.rs) and [technical reserve](../programs/htfp-devnet-processor/src/reserve_storage.rs). The existing Devnet V2 wire format is unchanged. The typed release extends tag 4 only. Their program, mint, market, fee and commitment bindings differ. [Release history and digests](HTFP-SOURCE-HISTORY.md) · [Swap checks](HTFP-V2-RAYDIUM.md)
 
 The [V1 ABI](../config/devnet-processor/ABI.json), [field definitions](../config/devnet-processor/BINDING_FIELDS.json) and [profile](../config/devnet-processor/PROFILE.json) are historical proposals. In particular their volume accounting and the old Redeem account list are unsuitable for V2. The Testnet pilot has no Process.
 
@@ -16,18 +16,20 @@ Accounts are listed from index 0. Unmarked accounts are read-only, `W` means wri
 | 1 Recover | 8, count N u16 | Config, Inventory W, mint W, Custody W, tax authority, Token22, then N sources W (0–32) |
 | 2 Redeem | 56, amount u64, minimum u64, payee key, kind u8, count N u8 | Config, Inventory W, mint W, holder source W, reserve W, payee W, owner (S for kind 0), Token22, System, Record, then N members S |
 | 3 Process | 14, booked quantity Q u64 | Config, Inventory W, Volume W, mint W, Custody W, tax authority, reserve W, temporary wSOL W, settlement authority, storage payer WS, Token22, Token, wSOL mint, System, instructions sysvar, CPMM, AmmConfig, CPMM authority, pool W, HTFP vault W, wSOL vault W, observation W |
-| 4 InitializeProcessing | 6, empty | Config, Inventory W, Volume W, storage payer WS, System |
+| 4 InitializeProcessing | 6, empty | Config, Inventory W, Volume W, storage payer WS, System, then the release-only accounts below |
 | 5 Finalize | 14, frame nonce u64 | Config, Inventory W, Volume W, instructions sysvar |
 | 6 AssertBootstrapEpoch | 6, empty | None |
 | 7 TopUp | 22, expected technical basis u64, exact gap u64 | Sponsor WS, reserve W, Record W, System |
 
 Tags 0, 3, 4, 5 and 7 require pairwise distinct accounts. Storage payers and sponsor are zero-data System accounts. Only the fixed initializer can initialize. Tags 0 and 4 are fresh setup, **excluded from an in-place upgrade**. Tag 6 checks only the runtime Clock epoch against the build's bootstrap epoch.
 
+For `release-profile` only, append CPMM, AmmConfig, pool, observation, HTFP vault and wSOL vault to tag 4 as read-only metas. The launch transaction runs the bootstrap guard, zero-fee witness, CPMM InitializeV2 and tag 4 together. The preceding initialization makes the new pool, observation and vaults writable at transaction scope. Tag 4 checks them before opening, with the original 35% HTFP deposit, committed wSOL deposit, no accrued liabilities, initial rates and exact opening timestamp. The Devnet V2 and older fixture profiles retain the five-account form.
+
 Recover accepts distinct unprotected sources, including absent zero-lamport System accounts. It harvests native withheld fees and books the verified custody increase including any existing mint or custody withholding. A zero recovery can succeed. Direct spendable deposits stay outside booked inventory. Recover is excluded during a processing frame.
 
 Redeem binds the encoded payee to account 5. Kind 0 requires the owner signature and N = 0. Kind 1 requires a native 355-byte multisig owned by Token22 or Token, with 1–11 distinct signing members meeting its threshold, subject to Token22 CPI acceptance. A delegate alone cannot authorize. The source must allow the burn through CPI. External payee aliases such as the holder are permitted subject to the same owner, signature and protected-role checks. With supply S before burn and economic reserve V, the payout is `floor(V × amount / S)`, positive and at least the signed minimum. Full redemption leaves only the technical basis. TopUp accepts exactly the positive live zero-data rent shortfall, increases the technical basis by the same amount and leaves V unchanged. Ordinary SOL deposits use System transfers.
 
-Process requires 22 accounts. For positive Q divisible by eight and covered by inventory, the gross sale `5 × (Q / 8)` must fit `floor(effective HTFP reserve / 100)` before native withholding. The remaining `3 × (Q / 8)` burns atomically. The CPMM exact-input CPI carries zero as its own minimum. HTFP compares actual output with the execution-bank quote and requires positive proceeds in the candidate. A prior off-chain price has no guarantee.
+Process requires 22 accounts. For positive Q divisible by eight and covered by inventory, the gross sale `5 × (Q / 8)` must fit `floor(effective HTFP reserve / 100)` before native withholding. The remaining `3 × (Q / 8)` burns atomically. The CPMM exact-input CPI carries the positive quote computed from current authenticated rates as its minimum. HTFP independently compares actual proceeds and every liability delta to that execution-bank calculation. D48 limits quantity only. A prior off-chain price has no guarantee.
 
 The first Process binds the last top-level instruction to Finalize with nonce = initial sequence + 1. Subsequent calls reuse the nonce and consume fresh sequences. The temporary PDA uses `htfp-tmp-wsol`, mint and each call's **pre-call** u64 sequence. The settlement PDA closes to the reserve. The reserve refunds only the actual storage advance, restores any temporary prefunding, and retains the proceeds. Finalize clears the active frame. An idle Finalize with the next nonce succeeds without movement or event. Transaction failure rolls back state, while network fees are separate.
 
@@ -61,8 +63,8 @@ The same code can cover several failed checks. Runtime, sysvar and downstream CP
 | 7005 | Missing signature, owner, threshold or payee mismatch | 7021 | Frame, nonce or guard conflict |
 | 7006 | Invalid amount or unavailable quantity | 7022 | Instructions sysvar, terminal instruction or nonce |
 | 7007 | Zero supply | 7023 | wSOL mint, native backing, temporary account or advance |
-| 7008 | Zero payout or candidate zero swap quote | 7024 | Temporary account failed to close |
-| 7009 | Redemption below minimum | 7025 | Invalid market, effective reserve or candidate swap eligibility |
+| 7008 | Zero payout or zero swap quote | 7024 | Temporary account failed to close |
+| 7009 | Redemption below minimum | 7025 | Invalid market, effective reserve or swap eligibility |
 | 7010 | Arithmetic failure | 7026 | Sequence exhausted |
 | 7011 | Custody, inventory or withholding mismatch | 7027 | Technical record invalid |
 | 7012 | Busy inventory guard | 7028 | Technical top-up required |
