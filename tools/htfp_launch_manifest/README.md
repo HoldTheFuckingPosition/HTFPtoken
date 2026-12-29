@@ -30,3 +30,46 @@ python3 -B -m unittest discover -s tests -p test_launch_manifest_policy.py -v
 
 The report's `policy_sources` pins the public D48 manifest by revision, path and SHA-256. The older specification and decision hashes remain under `archived_policy_sources` for provenance.
 The historical M6B campaign is retained separately.
+
+## Local launch rehearsal
+
+Use Python 3.12 and the existing solders 0.26.0 Linux environment. The
+[bank tests](test_rehearsal.py) use the bundled SPL runtime. The full
+[rehearsal](rehearsal.py) additionally needs the retained
+[2500/500 fixture](../../tests/production_volume/README.md). Set
+`fixture` to its root containing `chain-config.bin` and the three frozen
+`mainnet-read-002/mainnet-{cpmm,legacy,token2022}.payload.so` images.
+The command checks each digest locally. There are no network calls,
+deployment artifacts, wallet inputs or persistent signing identities.
+
+```sh
+python3 -B -m unittest tools.htfp_launch_manifest.test_rehearsal -v
+python3 -B -m tools.htfp_launch_manifest.rehearsal --fixture-root "$fixture"
+```
+
+Disposable signers exercise one issuance, immutable inline metadata and
+pointer, fee scheduling and revocations in LiteSVM. Synthetic contributions
+fund a 55/35/5/5 ledger and 80/20 split. The bank's zero-data rent basis
+is tracked separately from contributions. A checked transfer of the last
+13 marketing units enforces zero withholding in the same transaction as
+CPMM InitializeV2. The [opening bound](OPENING.md) uses synthetic Tower
+geometry, coverage and finality assumptions. The schedule comes from the
+landed local instruction and decoded mint. The bank rejects early swaps
+and accepts a taxed trade at the calculated opening. D48 limits are
+calculated from decoded vault balances and liabilities.
+
+The D33 program ID is a design input for derivation only. No HTFP program
+is installed by this rehearsal. The production-intent market uses 2500/500
+ppm BothToken. The Devnet image binds 2500/2500, E1216/E1218, specific
+names, an empty URI and a mutable initializer at bootstrap. Both existing
+profiles require the initializer's seeded addresses `htfp-devnet1-mint-v1`
+and `htfp-devnet1-holding-v1`. The rehearsal checks both derivations and
+keeps its disposable mint signer and associated holding account separate. Final production identities,
+metadata content and permanence, actual epoch anchors, timing margin,
+program authority removal and independent review remain open.
+
+LP issuance in the closed interval establishes an opportunity to lock.
+Pre-opening Locker acceptance remains unverified. It requires a matching
+Locker and CPMM pair, a lock of the full issued LP before opening, and
+verified escrow and Fee Key ownership at that point. A lock on an
+already-open pool cannot prove this ordering.

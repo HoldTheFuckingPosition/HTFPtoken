@@ -1,5 +1,42 @@
 # HTFP V2 qualification and Devnet receipts
 
+## Devnet lock and fee receipts
+
+On 29 December 2026 UTC, the existing **2500/2500 ppm BothToken** pool was
+already open. The [official Devnet Locker](https://docs.raydium.io/reference/program-addresses)
+received the full original LP position. Each transaction passed simulation
+and finalized in the order shown. Amounts are raw HTFP or LP units and
+wSOL lamports. HTFP credits are net of 8% withholding rounded up.
+
+| Devnet transaction | Finalized slot | Result |
+| --- | ---: | --- |
+| [Creator claim](https://explorer.solana.com/tx/3fAmtESrK9y7b7yF6Xb11k9y6nhBCQN84Nuo3Y7XHYeZDqAt35uDuq6X4RH3f7J4Z4mHmvgLNNvxKyamKVKvK1at?cluster=devnet) | 538205059 | 353096975877 HTFP gross, 28247758071 withheld, 324849217806 net and 250 wSOL |
+| [Burn & Earn lock](https://explorer.solana.com/tx/4ijXKntSPsX9a9uuTZjjGoc1zYRan75Jrb2PSJojVd3Z8yuzsw3MpqAChfFup9t3BNAZ34PPmDpQFbhdfkSsWHSN?cluster=devnet) | 538205079 | 37416573867639 LP to escrow, creator LP balance zero, one Fee Key |
+| [Buy](https://explorer.solana.com/tx/4YeX8xfUqdRFqbxuVb4FJxmcrXb2a9YQADfpGFzENHkzp92eeU99yj8FzKuFVqfwoYw1D3Mv9saNSHWWGGgzMBL4?cluster=devnet) | 538205095 | 100000 existing wSOL for 800441547614046 net HTFP |
+| [Sell](https://explorer.solana.com/tx/3434KAzyXLZD5msVxJ9cuJqn458WNn7e4hRiTd5tWY3Pfkk7CWrpJAWnW4Ggs7Y8gGNzE3ZFMZ6cqA6Zyvj6MGmA?cluster=devnet) | 538205112 | 100000000000000 gross HTFP for 10471 wSOL |
+| [Fee Key claim](https://explorer.solana.com/tx/5qaF7NJGFxefjx2uVU3NwWrJkVYyLdHgytWsatZfesdjXG9jyiVfiFX3prBFzE6kSA853yeTNm8Co2235fqYLDkk?cluster=devnet) | 538205128 | 1014627561901 HTFP gross, 81170204953 withheld, 933457356948 net and 116 wSOL |
+
+The [creator fee](https://docs.raydium.io/products/cpmm/fees) had no share
+override and a zero protocol split. Both claims credited the founder
+`8CSrB86ydGTHuDPiRwY7RWEeXoCQiHATaM8J2raLXgwT`. New creator fees from the
+two swaps remained unclaimed. The HTFP SOL reserve stayed at 100645841
+lamports including its 650240 technical basis. No public tax cycle ran.
+
+The [Fee Key](https://explorer.solana.com/address/DLWXe1SqM28ia1X6b3xRQvdi4vRHG9FFEwvKWrQc8n1Y?cluster=devnet)
+has supply one and no mint or freeze authority. The founder holds the key.
+The [Locker position](https://explorer.solana.com/address/DLiZFQuvxbroGpGZUxMRcJxq6s7QcMz9EoToMvxUBSNV?cluster=devnet)
+records 10851500 LP collected in the post-lock fee claim. The mint supply
+and [escrow](https://explorer.solana.com/address/3W7Q2XVfFbmmry2GDCk5guncyvpCsRrKt6KNxXbFc8mW?cluster=devnet)
+both fell by that amount to 37416563016139. The pool counter includes
+another 100 virtual units. Read back the position with
+[`--position`](../tools/devnet_readback/README.md).
+
+The [tax operator](../tools/tax_bot/README.md) plans read-only by default.
+At slot 538205176 it deferred a projected 5365 lamports of backing against
+10000 lamports of estimated fees. Execution is confined to local banks.
+The [offline 2500/500 rehearsal](../tools/htfp_launch_manifest/README.md#local-launch-rehearsal)
+leaves pre-opening Locker acceptance and production qualification open.
+
 ## Finalized Devnet execution
 
 **CONFIRMED · 28 December 2026 UTC.** The existing E1216 program was upgraded in place.
@@ -62,7 +99,7 @@ figures use raw units with seven decimals. SOL and wSOL use lamports.
   42371637105, 14123879035 and 353096975877 HTFP units and 30, 10 and 250
   wSOL respectively.
 
-**OPEN.** Mainnet qualification remains separate. There was no LP move, claim
+**OPEN.** Mainnet qualification remains separate. The 28 December run made no LP move, claim
 or authority change. V1 and Testnet were untouched. The local 2500/500 fixture covered 16
 redemption and 18 top-up cases. Four copied-bank variants used the captured
 CPMM and four used a cadence double. The public exercise used the official
@@ -96,8 +133,11 @@ integer base units at seven decimals. All SOL amounts are lamports unless shown 
   (`873156c`), public readback (`f7a1d9b`) and unsigned local execution
   (`980d9aa`). The Agave test lock is independent of the program lock.
   Launch policy `HTFP_LAUNCH_D48_V1` is separate from the schema. Checker
-  exit 0 establishes dossier consistency only. Exit 2 reports missing inputs
-  and exit 1 reports inconsistencies, including a D14/D48 mismatch.
+  exit 0 means no documented contradiction. The [example](../tools/htfp_launch_manifest/EXAMPLE.json)
+  still has 26 open items, seven unverified assertions and readiness
+  `NOT_ASSESSED`. Exit 1 flags contradictions such as the Devnet creator
+  rate in a production dossier. Exit 2 flags invalid input, including a
+  missing policy version. Unresolved launch evidence can coexist with exit 0.
 
 ## Stripped artifacts
 
@@ -273,7 +313,7 @@ minimum is an isolated probe only, excluded from this budget.
 | Market | Live Devnet V2 exception 2500/2500. Local retained market 2500/500. [Raydium index 0](https://api-v3.raydium.io/main/cpmm-config) lists the target 2500/500. | Verify on-chain creation availability, trade and creator settings, BothToken, fee owners, effective splits, CPMM and token binaries, pool, observation, vaults, LP mint and fee accounts. |
 | Identity and rights | D33 design program `CseQKCWvi4EA2o3oa11Age4p4xKWSLuzjWCzitASrPJu` and reserve `33S4fefxDJ9Bz6KmHns37uvwcWSPQnsEyopAZ6YtJpdo`. | Verify Mainnet genesis, deployment, initializer, ProgramData, unique mint, custody, withholding PDA, technical basis, inventory and Volume commitments. No pilot identity is inherited. |
 | Distribution | [Confirmed launch rules](PRODUCTION-LAUNCH-MANIFEST.md) and D48 checker. | Bind each participant and contribution, team, separate marketing, distributor, SOL funding accounts, official pool and reserve. Reconcile 55/35/5/5, distributor zero and 80/20 SOL. Verify distribution and funding at zero fee and actual 8% activation before first official trade. |
-| LP and fees | Devnet V2 LP still held by creator. | Authenticate official Burn & Earn, lock 100% of received LP, verify escrow, Fee Key mint, owner and authority. Verify the common founder payout wallet for separate creator and Fee Key routes, including native withholding. |
+| LP and fees | Devnet V2 LP [locked after opening](#devnet-lock-and-fee-receipts). | Authenticate official Burn & Earn, lock 100% of received LP, verify escrow, Fee Key mint, owner and authority. Verify the common founder payout wallet for separate creator and Fee Key routes, including native withholding. |
 | Finalization | Test authorities retained. | Review final metadata, persistent content, pointer and update rights, independent code and deployment review, revocation sequence, absent mint, freeze and fee configuration powers and eventual immutable program. |
 
 ## Reproduce the local evidence

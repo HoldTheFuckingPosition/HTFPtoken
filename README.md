@@ -8,11 +8,12 @@ The original isolated Devnet V2 baseline is [PR #2 at `85520a5`](https://github.
 
 | Scope | Source, checks and evidence |
 | --- | --- |
+| Devnet V2 operations | [Current readback](tools/devnet_readback/README.md) · [Finalized LP lock and claims](docs/HTFP-V2-QUALIFICATION.md#devnet-lock-and-fee-receipts) · [Read-only tax planner and local runner](tools/tax_bot/README.md) |
 | Devnet V2 upgrade | [Finalized upgrade and six functional receipts](docs/HTFP-V2-QUALIFICATION.md#finalized-devnet-execution) · [Pre-upgrade readback](docs/HTFP-V2-READBACK.md) · [Raydium compatibility](docs/HTFP-V2-RAYDIUM.md) |
 | Isolated Devnet V2 | [Instruction reference, tags 0–7](docs/HTFP-V2-INTERFACE.md) · [Initial installation](docs/HTFP-V2-DEVNET-INSTALLATION.md) · [E1216 launch receipts](docs/HTFP-V2-DEVNET-E1216-RECEIPTS.md) |
 | Historical Devnet V1 | [Pilot build guide at its review revision](https://github.com/HoldTheFuckingPosition/HTFPtoken/blob/2010dbd9e04651edcfbd36d4651452e4535f258b/programs/htfp-devnet-processor/README.md) · [Historical ABI proposal and profile](config/devnet-processor/) · [Finalized upgrade, fee cycle and claims coverage](evidence/devnet_processor_upgrade/README.md) |
 | Testnet token and vault | [Pilot source, activation and artifact](programs/htfp-testnet/README.md) |
-| Production target | [Manifest and launch checklist](docs/PRODUCTION-LAUNCH-MANIFEST.md) · [Offline dossier checker](tools/htfp_launch_manifest/README.md) · [Opening bound and assumptions](tools/htfp_launch_manifest/OPENING.md) |
+| Production target | [Manifest and launch checklist](docs/PRODUCTION-LAUNCH-MANIFEST.md) · [Offline dossier checker and launch rehearsal](tools/htfp_launch_manifest/README.md) · [Opening bound and assumptions](tools/htfp_launch_manifest/OPENING.md) |
 | PR #1 local V2 baseline | [Technical reserve rule and reproducible historical build](https://github.com/HoldTheFuckingPosition/HTFPtoken/blob/ac9980a10003dd76d00a61285f035676893dd455/docs/TECHNICAL-RESERVE.md) |
 | Raydium production fee tier | [Mainnet observations, local accounting cases and offline check](evidence/cpmm_fee_profile/README.md) |
 
