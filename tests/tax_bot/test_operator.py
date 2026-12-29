@@ -7,10 +7,13 @@ from unittest.mock import patch
 
 from solders.pubkey import Pubkey
 
+from tools.devnet_readback.test_current import pool_rows
 from tools.tax_bot import __main__ as cli
 from tools.tax_bot.local import system_account
 from tools.tax_bot.planner import (FEE, PK, R, VOLUME, Policy, discover, packet, plan,
-                                   process, quote, recover, temporary)
+                                   process, quote, raw, recover, temporary)
+
+INITIAL = dict(trade=2500, creator=2500, protocol=120000, fund=40000)
 
 
 def row(buf, owner=None):
@@ -18,9 +21,10 @@ def row(buf, owner=None):
                 data=[b64encode(buf).decode(), 'base64'], lamports=900_000)
 
 
-def token(fee, ordinary=0, extra=b''):
+def token(fee, ordinary=0, extra=b'', authority='INITIALIZER'):
     buf = bytearray(166)
     buf[:32] = bytes(PK(R['MINT']))
+    buf[32:64] = bytes(PK(R[authority]))
     pack_into('<Q', buf, 64, ordinary)
     buf[108], buf[165] = 1, 2
     return row(buf + extra + pack('<HHQ', 2, 8, fee))
@@ -32,20 +36,18 @@ def model(vault_fee=4_281_633_943_557, booked=3, mint_fee=0):
     pack_into('<Q', mint, 234, mint_fee)
     inv = b'HTFPINV1\x01\0\xfe\0' + pack('<Q', booked)
     vol = b'HTFPVOL2\x02\0\xfc' + VOLUME + bytes(16) + pack('<Q', 1) + bytes(22)
-    cfg, pool = bytearray(236), bytearray(637)
-    for at, amount in zip((12, 20, 28, 108), (2500, 120000, 40000, 2500)):
-        pack_into('<Q', cfg, at, amount)
-    pool[390] = 1
-    for at, amount in zip((341, 349, 357, 365, 397, 405),
-                          (30, 42371637105, 10, 14123879035, 250, 353096975877)):
-        pack_into('<Q', pool, at, amount)
-    return {R['POOL']: row(pool, R['AMM']), R['AMM_CONFIG']: row(cfg, R['AMM']),
+    wsol = bytearray(165)
+    wsol[:64] = bytes(PK(R['WSOL_MINT'])) + bytes(PK(R['AMM_AUTHORITY']))
+    pack_into('<Q', wsol, 64, 400083933)
+    wsol[108:110] = bytes([1, 1])
+    pack_into('<Q', wsol, 113, 754475)
+    return {**{R[k]: v for k, v in pool_rows().items()},
             R['INVENTORY']: row(inv, R['PROGRAM']), R['VOLUME']: row(vol, R['PROGRAM']),
             R['RESERVE_STORAGE']: row(bytes(9)+pack('<Q', 650240), R['PROGRAM']),
             R['RESERVE']: system_account(100645841),
             R['MINT']: row(mint), R['CUSTODY']: token(0, booked),
-            R['VAULT_HTFP']: token(vault_fee, 3499270830304461763),
-            R['VAULT_WSOL']: row(bytes(64)+pack('<Q', 400083933), R['LEGACY_TOKEN']),
+            R['VAULT_HTFP']: token(vault_fee, 3499270830304461763, authority='AMM_AUTHORITY'),
+            R['VAULT_WSOL']: dict(row(wsol, R['LEGACY_TOKEN']), lamports=400083933+754475),
             R['CLOCK']: row(pack('<5Q', 0, 0, 1245, 0, 1)), R['RENT']: row(pack('<QdB', 2575, 1., 50))}
 
 
@@ -117,11 +119,68 @@ class OperatorTests(unittest.TestCase):
 
     def test_d48_rounding(self):
         for x in (499, 500, 999, 1000, 100_000_199, 10**18):
-            lot = quote(10**18, x, 10**8)
+            lot = quote(10**18, x, 10**8, INITIAL)
             self.assertLessEqual(lot['gross_sale'], x//100)
             self.assertGreater(lot['gross_sale']+5, x//100)
             self.assertEqual(lot['quantity'], lot['burn']+lot['gross_sale'])
             self.assertEqual(lot['tax'], (lot['gross_sale']*8+99)//100)
+
+    def test_exact_fee_split_and_extremes(self):
+        x, y = 3498491094123957794, 400172766
+        booked = 81994664742589
+        initial = quote(booked, x, y, INITIAL)
+        self.assertEqual((initial['credit'], initial['trade'], initial['creator']),
+                         (5365, 117867330568, 117867330567))
+        other = quote(booked, x, y, dict(INITIAL, trade=1000, creator=4000, fund=0, protocol=1_000_000))
+        self.assertEqual(initial['credit'], other['credit'])
+        self.assertEqual(other['creator'], (initial['trade']+initial['creator'])*4//5)
+        self.assertEqual((other['protocol'], other['fund']), (other['trade'], 0))
+        for t, c, credit in [(0, 0, 5392), (0, 5000, 5365), (5000, 0, 5365),
+                             (949500, 500, 269), (999499, 500, 0)]:
+            lot = quote(booked, x, y, dict(INITIAL, trade=t, creator=c))
+            self.assertEqual(lot['credit'], credit)
+            self.assertEqual((lot['trade'] == 0, lot['creator'] == 0), (t == 0, c == 0))
+        for overrides in [dict(trade=-1), dict(creator=997500), dict(fund=880001), dict(protocol=2**64),
+                          dict(trade=1.5)]:
+            with self.assertRaises(ValueError):
+                quote(booked, x, y, dict(INITIAL, **overrides))
+
+    def test_requote_between_instructions_and_defer_known_refusal(self):
+        rows = model()
+        policy = Policy(cover_fees=False)
+        initial = plan(rows, self.payer, policy)
+        cfg = bytearray(raw(rows[R['AMM_CONFIG']]))
+        for t, c in [(1000, 4000), (949500, 500), (0, 0), (2500, 2500)]:
+            pack_into('<Q', cfg, 12, t)
+            pack_into('<Q', cfg, 108, c)
+            rows[R['AMM_CONFIG']] = row(cfg, R['AMM'])
+            current = plan(rows, self.payer, policy)
+            if t+c == 0:
+                self.assertEqual(current['decision'], 'defer')
+                self.assertIn('zero', current['reason'])
+            else:
+                self.assertEqual(current['decision'], 'process')
+                if t == 1000:
+                    self.assertEqual(current['lot']['credit'], initial['lot']['credit'])
+                    self.assertNotEqual(current['lot']['creator'], initial['lot']['creator'])
+                if t == 949500:
+                    self.assertLess(current['lot']['credit'], initial['lot']['credit'])
+        self.assertEqual(current, initial)
+
+    def test_no_collection_dependency_and_vault_safety(self):
+        rows = model()
+        expected = plan(rows, self.payer)
+        rows[R['CREATOR_SHARE']] = row(b'bad')
+        self.assertEqual(plan(rows, self.payer), expected)
+        for role, at in [('VAULT_HTFP', 0), ('VAULT_HTFP', 32), ('VAULT_WSOL', 0), ('VAULT_WSOL', 32)]:
+            vault = bytearray(raw(rows[R[role]]))
+            vault[at] ^= 1
+            with self.assertRaises(ValueError):
+                plan({**rows, R[role]: dict(rows[R[role]], data=[b64encode(vault).decode(), 'base64'])},
+                     self.payer)
+        rows[R['RESERVE']]['lamports'] = 2**64-1
+        with self.assertRaisesRegex(ValueError, 'overflow'):
+            plan(rows, self.payer)
 
     def test_prefunding_is_separate(self):
         rows = model()
@@ -153,7 +212,7 @@ class OperatorTests(unittest.TestCase):
             return {'context': {'slot': 888888888}, 'value': [{'pubkey': k, 'account': token(9)}]*2}
         with patch.object(cli.check, 'rpc', rpc), patch.object(cli.current, 'capture') as capture:
             cli.live([k, k])
-            capture.assert_called_once_with(888888888, {k})
+            capture.assert_called_once_with(888888888, {k}, for_tax=True)
 
     def test_index_failure_is_explicit(self):
         with patch.object(cli.check, 'rpc', side_effect=[cli.check.GENESIS, ValueError('index unavailable')]), \

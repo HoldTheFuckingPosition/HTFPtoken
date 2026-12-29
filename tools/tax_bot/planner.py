@@ -8,7 +8,9 @@ from solders.message import Message
 from solders.pubkey import Pubkey
 from solders.transaction import Transaction
 
+from tools.devnet_readback import current
 from tools.devnet_readback.check import addresses, raw, require
+from tools.devnet_readback.current import PPM
 
 R = addresses()
 PK = Pubkey.from_string
@@ -122,19 +124,23 @@ def batch_sources(payer, positive, limit):
     return selected
 
 
-def quote(booked, x, y):
-    """2500/2500 ppm BothToken Devnet only. Compute gross D48 first."""
-    require(0 < x < 2**64 and 0 < y < 2**64 and 0 <= booked < 2**64, 'reserves or inventory')
+def quote(booked, x, y, rates):
+    """Apply D48 to gross sale, then native withholding and BothToken fees."""
+    require(all(type(v) is int for v in (booked, x, y)) and 0 < x < 2**64 and
+            0 < y < 2**64 and 0 <= booked < 2**64, 'reserves or inventory')
+    current.check_rates(**rates)
     lots = min(booked // 8, (x // 100) // 5)
     sale = lots * 5
     tax = (sale * 8 + 99) // 100
     net = sale - tax
-    fees = (net * 5000 + 999999) // 1000000
-    creator = fees // 2
+    total = rates['trade'] + rates['creator']
+    fees = (net * total + PPM - 1) // PPM
+    creator = fees * rates['creator'] // total if total else 0
     trade = fees - creator
     output = (net - fees) * y // (x + net - fees)
     return dict(quantity=8*lots, burn=3*lots, gross_sale=sale, tax=tax, spendable_input=net,
-                credit=output, protocol=trade*12//100, fund=trade*4//100, creator=creator,
+                credit=output, protocol=trade*rates['protocol']//PPM, fund=trade*rates['fund']//PPM,
+                creator=creator, trade=trade,
                 residual=booked-8*lots)
 
 
@@ -154,15 +160,14 @@ def inventory(rows):
 
 
 def market(rows):
-    p = data(rows, 'POOL')
-    cfg = data(rows, 'AMM_CONFIG')
-    require(len(p) == 637 and p[389:391] == b'\x00\x01' and len(cfg) == 236 and
-            [u64(cfg, i) for i in (12, 20, 28, 108)] == [2500, 120000, 40000, 2500], 'fee binding')
-    h, w = data(rows, 'VAULT_HTFP'), data(rows, 'VAULT_WSOL')
-    x = u64(h, 64) - sum(u64(p, i) for i in (349, 365, 405))
-    y = u64(w, 64) - sum(u64(p, i) for i in (341, 357, 397))
-    return dict(x=x, y=y, cap=x//100, vault_tax=u64(h, tax_offset(h)),
-                available=not (p[329] & 4) and u64(p, 373) <= u64(data(rows, 'CLOCK'), 32))
+    named = {role: rows[R[role]] for role in ('POOL', 'AMM_CONFIG', 'OBSERVATION', 'VAULT_HTFP', 'VAULT_WSOL')}
+    tokens = current.market_tokens(named, R)
+    now = unpack_from('<q', data(rows, 'CLOCK'), 32)[0]
+    pool = current.market(named, R, tokens, now, collections=False)
+    rates = {name: pool[name+'Ppm'] for name in ('trade', 'creator', 'protocol', 'fund')}
+    x, y = pool['HTFP']['effective'], pool['WSOL']['effective']
+    return dict(x=x, y=y, cap=x//100, vault_tax=tokens['VAULT_HTFP']['withheld'],
+                rates=rates, available=pool['swapEnabled'])
 
 
 def plan(rows, payer, policy=Policy(), *, booked_only=False):
@@ -177,6 +182,10 @@ def plan(rows, payer, policy=Policy(), *, booked_only=False):
     summary.update(market=m)
     if not m['available']:
         return dict(summary, decision='defer', reason='market unavailable')
+    if not (m['rates']['trade'] or m['rates']['creator']):
+        # This specific CPMM returns 6006. A zero-fee curve is well defined,
+        # but avoid spending a Recover fee on a known unusable venue.
+        return dict(summary, decision='defer', reason='reviewed CPMM rejects both rates zero')
     seq = inv['sequence']
     require(seq < 2**64-1, 'exhausted sequence')
     tmp = rows.get(temporary(seq))
@@ -185,8 +194,9 @@ def plan(rows, payer, policy=Policy(), *, booked_only=False):
     advance = max(0, int((165 + 128)*rate*threshold) - (tmp['lamports'] if tmp else 0))
     batch = batch_sources(payer, positive, policy.batch)
     amount = inv['mint_tax'] + inv['custody_tax'] + sum(positive[k] for k in batch)
-    lot = quote(inv['booked'], m['x'], m['y'])
-    expanded = quote(inv['booked'] + amount, m['x'], m['y'])
+    require(inv['custody'] + amount <= inv['supply'], 'impossible recovery')
+    lot = quote(inv['booked'], m['x'], m['y'], m['rates'])
+    expanded = quote(inv['booked'] + amount, m['x'], m['y'], m['rates'])
     # Use a second packet only if the added proceeds justify it under operator policy.
     short = lot['credit'] < policy.min_credit <= expanded['credit']
     extra_cost = FEE if policy.cover_fees and lot['credit'] and not short else 0
@@ -195,6 +205,10 @@ def plan(rows, payer, policy=Policy(), *, booked_only=False):
     else:
         lot = expanded
     fee = FEE * (1 + bool(amount))
+    require(u64(data(rows, 'VAULT_HTFP'), 64) + lot['spendable_input'] < 2**64 and
+            m['vault_tax'] + lot['tax'] < 2**64 and
+            inv['reserve'] + (tmp['lamports'] if tmp else 0) + advance + lot['credit'] < 2**64,
+            'settlement overflow')
     packets = [packet(payer, process(payer, seq, lot['quantity']))]
     if amount:
         packets.insert(0, packet(payer, [recover(batch)]))
