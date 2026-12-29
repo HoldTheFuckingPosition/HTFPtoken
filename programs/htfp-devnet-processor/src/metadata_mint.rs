@@ -1,5 +1,7 @@
-//! Bounded economic header guard; ongoing cosmetics are deliberately not decoded.
-use super::{fail, key, option_key, part, u16_at, u64_at, MINT, TAX_AUTHORITY, INITIALIZER, SUPPLY, CREATION_EPOCH, ACTIVATION_EPOCH};
+//! Historical pilot metadata can evolve. The release authenticates immutable inline metadata.
+use super::{fail, key, option_key, part, u16_at, u64_at, MINT, TAX_AUTHORITY, SUPPLY, CREATION_EPOCH, ACTIVATION_EPOCH};
+#[cfg(not(feature = "release-profile"))]
+use super::INITIALIZER;
 use solana_program::{entrypoint::ProgramResult, program_error::ProgramError};
 
 struct Parsed<'a> { supply:u64, withheld:u64, metadata:&'a[u8] }
@@ -42,6 +44,11 @@ fn parse(data:&[u8])->Result<Parsed<'_>,ProgramError> {
     check!(withheld<=supply,7016);
     check!(pointer[..32].iter().all(|b|*b==0) && key(pointer,32)?==MINT,7016);
     check!(key(metadata,32)?==MINT,7016);
+    #[cfg(feature = "release-profile")]
+    {
+        check!(metadata[..32] == [0; 32],7016);
+        check!(super::hash(metadata).to_bytes() == super::INLINE_METADATA_HASH,7016);
+    }
     Ok(Parsed{supply,withheld,metadata})
 }
 
@@ -50,6 +57,14 @@ pub(super) fn ongoing(data:&[u8])->Result<(u64,u64),ProgramError> {
     Ok((parsed.supply,parsed.withheld))
 }
 
+#[cfg(feature = "release-profile")]
+pub(super) fn bootstrap(data: &[u8]) -> ProgramResult {
+    let checked = parse(data)?;
+    check!(data.len() == 350 + checked.metadata.len(), 7016);
+    Ok(())
+}
+
+#[cfg(not(feature = "release-profile"))]
 pub(super) fn bootstrap(data:&[u8])->ProgramResult {
     let parsed=parse(data)?;
     check!(data.len()==459 && parsed.metadata.len()==109,7016);
@@ -59,7 +74,7 @@ pub(super) fn bootstrap(data:&[u8])->ProgramResult {
     Ok(())
 }
 
-#[cfg(all(test,feature="devnet-metadata"))]
+#[cfg(all(test,feature="devnet-metadata",not(feature="release-profile")))]
 mod literal_tests {
     include!("metadata_tests.rs");
 }

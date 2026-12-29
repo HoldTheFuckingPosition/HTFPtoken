@@ -184,6 +184,9 @@ class Bank:
         need(self.data(m) == raw and u64(self.data(self.holding)) == SUPPLY, "extra issuance")
         return raw
 
+    def initialize_pool(self, witness, create):
+        self.send("fund BothToken pool at zero", [witness, create])
+
     def zero_transfer(self, to, amount):
         need(amount >= 13, "positive fee witness at 800 bps")
         return ix(TOKEN, pack("<BBQBQ", 26, 1, amount, 7, 0), [self.holding, self.mint, to, self.owner],
@@ -242,7 +245,7 @@ def fund_cpmm(bank, k, marketing, opening_time, lamports, quantity):
         ix(LEGACY, bytes([17]), [wrapped], [wrapped]),
     ])
     # The last 13 raw marketing units enforce the expected zero rate in the very same packet.
-    bank.send("fund BothToken pool at zero", [bank.zero_transfer(marketing, 13), create])
+    bank.initialize_pool(bank.zero_transfer(marketing, 13), create)
     pool = bank.data(k["pool"])
     need(pool[8:72] == bytes(k["config"]) + bytes(p), "CPMM creator")
     need(pool[72:232] == b"".join(bytes(x) for x in (k["vault0"], k["vault1"], k["lp"], WSOL, bank.mint)),
@@ -294,7 +297,7 @@ def trade_probe(bank, k, bound):
             "closed_at_activation": True, "execution_second": opening_time}
 
 
-def opening_bound(bank, keys):
+def opening_bound(bank, keys, *, dossier=False):
     """Feed the observed local schedule into the existing conditional Tower model."""
     anchor = bank.clock(bank.schedule_slot + 1, 101)
     mint = bank.data(bank.mint)
@@ -352,6 +355,8 @@ def opening_bound(bank, keys):
     now = bank.clock(anchor.slot + 1, 102)
     doc["funding_observation"] = {"slot": str(now.slot), "unix_timestamp_s": str(now.unix_timestamp)}
     bound = opening.calculate(doc)
+    if dossier:
+        return doc
     return {k: v for k, v in bound.items() if k not in (
         "mint", "dossier_sha256", "market_identity_sha256", "genesis_hash")}
 
@@ -359,7 +364,7 @@ def opening_bound(bank, keys):
 def compare_bindings(program, mint, data):
     """Reject reuse of either existing processor profile as a production binding."""
     dev = ROOT / "programs/htfp-devnet-processor"
-    pinned(dev / "src/metadata_mint.rs", "12e66094b1773a18e063561aa950d69af579e95bcc1a4f018c8cce9124f7497b")
+    pinned(dev / "src/metadata_mint.rs", "1d88153e52f041414993e2aa8785497eeac54a3b1319cfe32a283542d77ebc76")
     pinned(dev / "src/devnet_profile.rs", "8979a612c351539e4ced5d19d156086b7ee2bb38cebcaeb65abb00c977a3c9fd")
     seeds = {"MINT": "htfp-devnet1-mint-v1", "GENESIS_HOLDING": "htfp-devnet1-holding-v1"}
     binding = (dev / "src/lib.rs").read_text()

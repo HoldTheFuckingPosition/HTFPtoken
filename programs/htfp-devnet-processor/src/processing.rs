@@ -72,9 +72,11 @@ fn verify_binding_data(b:&[u8])->ProgramResult{
      check!(u64_at(b, 1080)? == 1 && u64_at(b, 1088)? == PRODUCTION_RESERVE_DIVISOR, 7018);
      check!(b[1096..1128].iter().all(|&byte| byte == 0), 7018);
      check!(u64_at(b, 1128)? == SUPPLY / 100 * 35 && u64_at(b, 1136)? > 0, 7018);
-     let creator_rate = if cfg!(feature = "local-test-market") { 500 } else { 2500 };
-     check!(p::TRADE_PPM == 2500 && p::CREATOR_PPM == creator_rate
-         && p::PROTOCOL_PPM == 120_000 && p::FUND_PPM == 40_000, 7018);
+     let creator_rate = if cfg!(any(feature = "local-test-market", feature = "release-profile")) { 500 } else { 2500 };
+     check!(p::TRADE_PPM == 2500 && p::CREATOR_PPM == creator_rate, 7018);
+     #[cfg(not(feature = "release-profile"))]
+     check!(p::PROTOCOL_PPM == 120_000 && p::FUND_PPM == 40_000, 7018);
+     Rates::launch().validate()?;
      for (offset, rate) in [(1144, p::TRADE_PPM), (1152, p::CREATOR_PPM),
          (1160, p::PROTOCOL_PPM), (1168, p::FUND_PPM)]
      {
@@ -152,7 +154,14 @@ fn tail(a:&AccountInfo,finishing:bool)->Res<(u16,u16,u64)>{
  Ok((current,last,u64_at(&ix.data,6)?))
 }
 pub fn initialize_processing(a:&[AccountInfo])->ProgramResult{
- check!(a.len()==5,7000);unique(a)?;let[cfg,inv,vol,payer,sys]=a else{return Err(fail(7000));};let(r,g)=bookkeeping(cfg,inv)?;check!(g&1==0,7012);check!(g==0,7021);identity(vol,&p::VOLUME)?;program(sys,&SYSTEM)?;required(payer,true,true)?;required(vol,true,false)?;check!(system_zero(payer),7001);check!(system_zero(vol),7017);
+ unique(a)?;
+ #[cfg(feature = "release-profile")]
+ let a = {
+     check!(a.len() == 11, 7000);
+     verify_launch(&a[5..])?;
+     &a[..5]
+ };
+ let[cfg,inv,vol,payer,sys]=a else{return Err(fail(7000));};let(r,g)=bookkeeping(cfg,inv)?;check!(g&1==0,7012);check!(g==0,7021);identity(vol,&p::VOLUME)?;program(sys,&SYSTEM)?;required(payer,true,true)?;required(vol,true,false)?;check!(system_zero(payer),7001);check!(system_zero(vol),7017);
  inventory_write(inv,r,1)?;bootstrap(vol,payer,sys,89,&PROGRAM,b"htfp-volume",canonical(b"htfp-volume",&p::VOLUME)?)?;
  let v = Volume {
      #[cfg(not(feature = "production-volume-policy"))]
@@ -221,38 +230,110 @@ fn production_sale_admission(gross_sale: u64, effective_htfp: u64) -> ProgramRes
 }
 
 fn ceil(n:u128,d:u128)->Res<u64>{u64::try_from(n.checked_add(d-1).ok_or(fail(7010))?/d).map_err(|_|fail(7010))}
+const PPM: u64 = 1_000_000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Rates {
+    trade: u64,
+    creator: u64,
+    protocol: u64,
+    fund: u64,
+}
+
+impl Rates {
+    fn launch() -> Self {
+        Self { trade: p::TRADE_PPM, creator: p::CREATOR_PPM,
+               protocol: p::PROTOCOL_PPM, fund: p::FUND_PPM }
+    }
+
+    fn validate(self) -> Res<u64> {
+        let combined = self.trade.checked_add(self.creator).ok_or(fail(7025))?;
+        let shares = self.protocol.checked_add(self.fund).ok_or(fail(7025))?;
+        check!(combined < PPM && shares <= PPM, 7025);
+        Ok(combined)
+    }
+}
+
+fn fraction(amount: u64, rate: u64, denominator: u64) -> Res<u64> {
+    let n = u128::from(amount).checked_mul(u128::from(rate)).ok_or(fail(7010))?;
+    u64::try_from(n.checked_div(u128::from(denominator)).ok_or(fail(7010))?)
+        .map_err(|_| fail(7010))
+}
+
+// BothToken input side. Round the combined fee once, then split that
+// integer. Collection recipients and their shares never enter a swap.
+fn sale_quote(f: u64, x: u64, y: u64, epoch: u64, rates: Rates) -> Res<(u64,u64,u64,u64,u64)> {
+    let total = rates.validate()?;
+    let tax = if epoch >= p::ACTIVE_EPOCH {
+        ceil(u128::from(f).checked_mul(u128::from(p::ACTIVE_BPS)).ok_or(fail(7010))?, 10_000)?
+    } else { 0 };
+    let input = sub(f, tax)?;
+    let combined = ceil(u128::from(input).checked_mul(u128::from(total)).ok_or(fail(7010))?,
+                        u128::from(PPM))?;
+    let creator = if total == 0 { 0 } else { fraction(combined, rates.creator, total)? };
+    let trade = sub(combined, creator)?;
+    let curve = sub(input, combined)?;
+    let numerator = u128::from(curve).checked_mul(u128::from(y)).ok_or(fail(7010))?;
+    let denominator = u128::from(x).checked_add(u128::from(curve)).ok_or(fail(7010))?;
+    let output = u64::try_from(numerator.checked_div(denominator).ok_or(fail(7010))?)
+        .map_err(|_| fail(7010))?;
+    Ok((tax, output, fraction(trade, rates.protocol, PPM)?,
+        fraction(trade, rates.fund, PPM)?, creator))
+}
+
+#[cfg(test)]
 fn quote(f:u64,x:u64,y:u64,epoch:u64)->Res<(u64,u64,u64,u64,u64)>{
- let tax=if epoch>=p::ACTIVE_EPOCH{ceil(u128::from(f).checked_mul(u128::from(p::ACTIVE_BPS)).ok_or(fail(7010))?,10000)?}else{0};let input=sub(f,tax)?;
- let combined=ceil(u128::from(input).checked_mul(u128::from(p::TRADE_PPM+p::CREATOR_PPM)).ok_or(fail(7010))?,1000000)?;
- let creator=u64::try_from(u128::from(combined).checked_mul(u128::from(p::CREATOR_PPM)).ok_or(fail(7010))?/u128::from(p::TRADE_PPM+p::CREATOR_PPM)).map_err(|_|fail(7010))?;
- let trade=sub(combined,creator)?;let curve=sub(input,combined)?;
- let numerator=u128::from(curve).checked_mul(u128::from(y)).ok_or(fail(7010))?;
- let denominator=u128::from(x).checked_add(u128::from(curve)).ok_or(fail(7010))?;
- let output=u64::try_from(numerator/denominator).map_err(|_|fail(7010))?;
- let protocol=u64::try_from(u128::from(trade).checked_mul(u128::from(p::PROTOCOL_PPM)).ok_or(fail(7010))?/1000000).map_err(|_|fail(7010))?;
- let fund=u64::try_from(u128::from(trade).checked_mul(u128::from(p::FUND_PPM)).ok_or(fail(7010))?/1000000).map_err(|_|fail(7010))?;
- Ok((tax,output,protocol,fund,creator))
+    sale_quote(f, x, y, epoch, Rates::launch())
 }
 fn effective(d:&[u8],amount:u64,side:usize)->Res<u64>{let fees=u128::from(u64_at(d,341+8*side)?)+u128::from(u64_at(d,357+8*side)?)+u128::from(u64_at(d,397+8*side)?);check!(fees<u128::from(amount),7025);Ok((u128::from(amount)-fees)as u64)}
-// Authenticate the release snapshot without tying existing pools to the
-// current creation policy. The unmodified digest must also survive the CPI.
-fn config_digest(data: &[u8]) -> Res<[u8; 32]> {
+// The deployment-time CONFIG_HASH remains in the immutable commitment.
+// A current V2 swap binds the canonical account and supported fields, not
+// mutable administration. The digest below only compares the two CPI reads.
+fn config_digest(data: &[u8]) -> Res<([u8; 32], Rates)> {
     check!(data.len() == 236, 7025);
     let digest = hash(data).to_bytes();
     #[cfg(feature = "production-volume-policy")]
     {
-        check!(data[9] <= 1, 7025);
-        let release = hashv(&[
-            &data[..9], &[0], &data[10..36], &150_000_000u64.to_le_bytes(), &data[44..],
-        ]);
-        check!(release.to_bytes() == p::CONFIG_HASH, 7025);
+        check!(data[..8] == [218, 244, 33, 104, 203, 203, 43, 111] && data[9] <= 1, 7025);
+        let index = u16_at(data, 10)?.to_be_bytes();
+        let (address, bump) = Pubkey::find_program_address(&[b"amm_config", &index], &p::AMM);
+        check!(address == p::AMM_CONFIG && bump == data[8], 7025);
+        let rates = Rates { trade: u64_at(data, 12)?, creator: u64_at(data, 108)?,
+                            protocol: u64_at(data, 20)?, fund: u64_at(data, 28)? };
+        rates.validate()?;
+        Ok((digest, rates))
     }
     #[cfg(not(feature = "production-volume-policy"))]
-    check!(digest == p::CONFIG_HASH, 7025);
-    Ok(digest)
+    {
+        check!(digest == p::CONFIG_HASH, 7025);
+        Ok((digest, Rates::launch()))
+    }
 }
 
-fn pool_validate(pool:&AccountInfo,cfg:&AccountInfo,obs:&AccountInfo)->Res<(Vec<u8>, [u8; 32])>{
+#[cfg(feature = "release-profile")]
+fn verify_launch(a: &[AccountInfo]) -> ProgramResult {
+    let [amm, cfg, pool, obs, hvault, wvault] = a else { return Err(fail(7000)); };
+    program(amm, &p::AMM)?;
+    identity(hvault, &p::VAULT_HTFP)?;
+    identity(wvault, &p::VAULT_WSOL)?;
+    let (state, (_, rates)) = pool_validate(pool, cfg, obs)?;
+    let clock = Clock::get()?;
+    let h = token(hvault, false)?;
+    let w = native_wsol(wvault, &p::AMM_AUTHORITY)?;
+    check!(rates == Rates::launch() && clock.epoch < p::ACTIVE_EPOCH
+        && clock.unix_timestamp >= 0 && (clock.unix_timestamp as u64) < u64_at(&state, 373)?
+        && u64_at(&state, 373)? == p::OPEN_TIME
+        && state[329] & 4 == 0 && h.owner == p::AMM_AUTHORITY && h.state == 1
+        && !h.guard && h.delegate.is_none() && h.close.is_none() && h.allowance == 0
+        && h.withheld == 0 && h.amount == SUPPLY / 100 * 35
+        && w.amount == u64_at(&p::PROCESSING_PREIMAGE, 1136)?
+        && effective(&state, h.amount, 1)? == h.amount
+        && effective(&state, w.amount, 0)? == w.amount, 7025);
+    Ok(())
+}
+
+fn pool_validate(pool:&AccountInfo,cfg:&AccountInfo,obs:&AccountInfo)->Res<(Vec<u8>, ([u8; 32], Rates))>{
+ identity(pool,&p::POOL)?;identity(cfg,&p::AMM_CONFIG)?;identity(obs,&p::OBSERVATION)?;
  check!(pool.owner==&p::AMM&&!pool.executable&&pool.data_len()==637&&cfg.owner==&p::AMM&&!cfg.executable&&cfg.data_len()==236&&obs.owner==&p::AMM&&!obs.executable&&obs.data_len()==4075,7025);
  let config = config_digest(&cfg.try_borrow_data()?)?;
  let d=pool.try_borrow_data()?;
@@ -296,14 +377,14 @@ pub fn process(a:&[AccountInfo],data:&[u8])->ProgramResult{
  #[cfg(feature = "production-volume-policy")]
  {
      production_sale_admission(f, x)?;
-     check!(expected_pool[329] & 4 == 0
+     check!(clock.epoch >= p::ACTIVE_EPOCH && expected_pool[329] & 4 == 0
          && clock.unix_timestamp >= 0
          && clock.unix_timestamp as u64 >= u64_at(&expected_pool, 373)?, 7025);
  }
  let next=v.seq.checked_add(1).ok_or(fail(7026))?;let sequence=v.seq.to_le_bytes();let(tkey,tb)=Pubkey::find_program_address(&[b"htfp-tmp-wsol",MINT.as_ref(),&sequence],&PROGRAM);identity(temp,&tkey)?;check!(system_zero(temp),7023);
  let(current,last,nonce)=tail(iv,false)?;if prior==0{idle(&v)?;check!(nonce==next,7021);v.active=1;v.origin=current;v.cleanup=last;v.nonce=nonce;}else{active(&v,current,last,nonce)?;}
  let p0=temp.lamports();let l=Rent::get()?.minimum_balance(165);let d=l.saturating_sub(p0);let w0=p0.saturating_sub(l);let res0=res.lamports();let payer0=payer.lamports();check!(payer0>=d,7023);
- let(native_tax,expected_output,protocol,fund,creator)=quote(f,x,y,clock.epoch)?;let close_total=checked_add(checked_add(p0,d)?,expected_output)?;checked_add(res0,close_total)?;
+ let(native_tax,expected_output,protocol,fund,creator)=sale_quote(f,x,y,clock.epoch,config_before.1)?;let close_total=checked_add(checked_add(p0,d)?,expected_output)?;checked_add(res0,close_total)?;
  #[cfg(feature = "production-volume-policy")]
  check!(expected_output > 0, 7008);
  #[cfg(not(feature = "production-volume-policy"))]
@@ -316,7 +397,11 @@ pub fn process(a:&[AccountInfo],data:&[u8])->ProgramResult{
  let tbb=[tb];let temp_seeds:&[&[u8]]=&[b"htfp-tmp-wsol",MINT.as_ref(),&sequence,&tbb];
  invoke_signed(&system_instruction::allocate(temp.key,165),&[temp.clone(),sys.clone()],&[temp_seeds])?;invoke_signed(&system_instruction::assign(temp.key,&LEGACY),&[temp.clone(),sys.clone()],&[temp_seeds])?;
  let mut init=vec![18];init.extend_from_slice(settle.key.as_ref());invoke(&Instruction{program_id:LEGACY,data:init,accounts:vec![AccountMeta::new(tkey,false),AccountMeta::new_readonly(p::WSOL_MINT,false)]},&[temp.clone(),wsol.clone(),legacy.clone()])?;check!(temporary_wsol_amount(temp,settle.key,l)?==w0&&temp.lamports()==checked_add(p0,d)?,7013);let temp_bytes=temp.try_borrow_data()?.to_vec();
- let mut swap=p::SWAP_DISCRIMINATOR.to_vec();swap.extend_from_slice(&f.to_le_bytes());swap.extend_from_slice(&0u64.to_le_bytes());
+ let mut swap=p::SWAP_DISCRIMINATOR.to_vec();swap.extend_from_slice(&f.to_le_bytes());
+ #[cfg(feature = "production-volume-policy")]
+ swap.extend_from_slice(&expected_output.to_le_bytes());
+ #[cfg(not(feature = "production-volume-policy"))]
+ swap.extend_from_slice(&0u64.to_le_bytes());
  let metas=vec![AccountMeta::new_readonly(TAX_AUTHORITY,true),AccountMeta::new_readonly(p::AMM_AUTHORITY,false),AccountMeta::new_readonly(p::AMM_CONFIG,false),AccountMeta::new(p::POOL,false),AccountMeta::new(CUSTODY,false),AccountMeta::new(tkey,false),AccountMeta::new(p::VAULT_HTFP,false),AccountMeta::new(p::VAULT_WSOL,false),AccountMeta::new_readonly(TOKEN2022,false),AccountMeta::new_readonly(LEGACY,false),AccountMeta::new_readonly(MINT,false),AccountMeta::new_readonly(p::WSOL_MINT,false),AccountMeta::new(p::OBSERVATION,false)];
  msg!("HTFP Process native swap");invoke_signed(&Instruction{program_id:p::AMM,data:swap,accounts:metas},&[tax.clone(),auth.clone(),ac.clone(),pool.clone(),cust.clone(),temp.clone(),hvault.clone(),wvault.clone(),t.clone(),legacy.clone(),m.clone(),wsol.clone(),obs.clone(),amm.clone()],&[tax_seeds])?;
  let output=sub(temporary_wsol_amount(temp,settle.key,l)?,w0)?;check!(output==expected_output&&temp.lamports()==checked_add(checked_add(p0,d)?,output)?,7013);let mut want_temp=temp_bytes;put(&mut want_temp,64,checked_add(w0,output)?);check!(&**temp.try_borrow_data()?==want_temp.as_slice(),7013);
@@ -344,7 +429,7 @@ pub fn process(a:&[AccountInfo],data:&[u8])->ProgramResult{
      check!(pool_after == expected_pool && &**obs.try_borrow_data()? == expected_obs.as_slice(),7013);
  }
  let sb=[canonical(b"htfp-settle-auth",&p::SETTLE_AUTHORITY)?];msg!("HTFP Process close");invoke_signed(&Instruction{program_id:LEGACY,data:vec![9],accounts:vec![AccountMeta::new(tkey,false),AccountMeta::new(RESERVE,false),AccountMeta::new_readonly(p::SETTLE_AUTHORITY,true)]},&[temp.clone(),res.clone(),settle.clone(),legacy.clone()],&[&[b"htfp-settle-auth",MINT.as_ref(),&sb]])?;
- msg!("HTFP actual postclose owner={} data_len={} lamports={}",temp.owner,temp.data_len(),temp.lamports());check!(system_zero(temp)&&temp.lamports()==0,7024);check!(res.lamports()==checked_add(res0,close_total)?,7013);
+ check!(system_zero(temp)&&temp.lamports()==0,7024);check!(res.lamports()==checked_add(res0,close_total)?,7013);
  let rb=[bumps()?[4]];let reserve_seeds:&[&[u8]]=&[b"sol-vault",&rb];
  if d>0{msg!("HTFP Process refund D");invoke_signed(&system_instruction::transfer(res.key,payer.key,d),&[res.clone(),payer.clone(),sys.clone()],&[reserve_seeds])?;}
  check!(payer.lamports()==payer0&&res.lamports()==checked_add(checked_add(res0,p0)?,output)?,7013);
@@ -425,6 +510,29 @@ mod production_policy_tests {
     use super::*;
 
     #[test]
+    fn config_identity_and_admin_tolerance() {
+        let mut d = [0u8;236];
+        d[..8].copy_from_slice(&hash(b"account:AmmConfig").to_bytes()[..8]);
+        d[8] = Pubkey::find_program_address(&[b"amm_config", &[0,0]], &p::AMM).1;
+        for (off, value) in [(12,2600), (108,600), (20,100000), (28,70000)] {
+            put(&mut d, off, value);
+        }
+        let expected = config_digest(&d).unwrap();
+        for off in [9usize,36,44,76,116,124,235] {
+            d[off] = 1;
+            let current = config_digest(&d).unwrap();
+            assert_ne!(current.0, expected.0);
+            assert_eq!(current.1, expected.1);
+        }
+        for off in [0usize,8,9,10] {
+            let mut bad = d;
+            bad[off] ^= 128;
+            assert_eq!(config_digest(&bad), Err(fail(7025)));
+        }
+        assert_eq!(config_digest(&d[..235]), Err(fail(7025)));
+    }
+
+    #[test]
     fn exact_gross_limit_and_floor() {
         for reserve in [1, 99, 100, 499, 500, 999, 1_000, 3_500_000_000_000_000_000, u64::MAX] {
             let maximum = reserve / 100;
@@ -451,6 +559,30 @@ mod production_policy_tests {
         let maximum = u64::MAX & !7;
         let (burn, gross) = split(maximum, maximum).unwrap();
         assert_eq!(burn.checked_add(gross), Some(maximum));
+    }
+
+    #[test]
+    fn live_rate_edges_and_liability_shares() {
+        let quote = |trade, creator, protocol, fund|
+            sale_quote(51_246_665_464_115, 3_498_491_094_123_957_794, 400_172_766,
+                       p::ACTIVE_EPOCH, Rates { trade, creator, protocol, fund });
+        let (tax, output, protocol, fund, creator) = quote(2500, 2500, 120000, 40000).unwrap();
+        assert_eq!((tax,output,protocol,fund,creator),
+                   (4099733237130,5365,14144079668,4714693222,117867330567));
+        let changed = quote(1000,4000,0,PPM).unwrap();
+        assert_eq!(changed.1, output);
+        assert_eq!(changed.2, 0);
+        assert_eq!(changed.3 + changed.4, creator * 2 + 1);
+        assert_ne!(changed.4, creator);
+        assert!(quote(949500,500,0,0).unwrap().1 > 0);
+        assert_eq!(quote(999499,500,0,0).unwrap().1, 0);
+        assert_eq!(quote(0,0,PPM,0).unwrap(), (tax,5392,0,0,0));
+        assert_eq!(quote(0,500,PPM,0).unwrap().2, 0);
+        assert_eq!(quote(500,0,PPM,0).unwrap().4, 0);
+        for bad in [quote(PPM,0,0,0), quote(1,u64::MAX,0,0),
+                    quote(1,1,1,PPM), quote(0,1,u64::MAX,1)] {
+            assert_eq!(bad, Err(fail(7025)));
+        }
     }
 
     #[test]
