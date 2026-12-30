@@ -103,8 +103,8 @@ The Raydium market price can rise or fall. Selling the 5/8 portion into the pool
 | Supply | 1,000,000,000,000 HTFP; 7 decimals; no later issuance |
 | Transfer fee | 8%, without an economic cap; native integer rounding applies |
 | Activation | Initial 0% phase, then 8% at the fee-update epoch E + 2 |
-| Token allocation | 55% participants / 35% pool / 5% team / 5% separate marketing wallet |
-| Contributed SOL | 80% pool / 20% HTFP reserve |
+| Token allocation | 55% LGE (Liquidity Generation Event) participants / 35% pool / 5% team / 5% separate marketing wallet |
+| Contributed SOL | 80% pool / 20% HTFP vault (aka the TMEV Vault)<br>TMEV stands for Token Minimum Extractable Value. |
 | Raydium fee target | 0.25% ordinary + 0.05% creator, in BothToken mode |
 
 The manual LGE allocates the participant tranche in proportion to contributed SOL. Initial distributions and pool funding must execute while the native fee is 0%. The launch plan must establish that an official pool swap can execute only after the fee becomes 8%. The exact opening time and production evidence remain open. [Production launch checklist](docs/PRODUCTION-LAUNCH-MANIFEST.md)
